@@ -11,6 +11,7 @@ import '../../../core/providers/auth_providers.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/utils/image_utils.dart';
 import '../../../core/widgets/full_screen_image_view.dart';
+import '../../../core/widgets/safe_network_image.dart';
 import 'profile_common.dart';
 
 // ---------------------------------------------------------------------------
@@ -33,28 +34,122 @@ class ProfileHero extends ConsumerStatefulWidget {
 
 class _ProfileHeroState extends ConsumerState<ProfileHero> {
   bool _uploadingCover = false;
+  bool _uploadingAvatar = false;
+  Uint8List? _optimisticAvatarBytes;
+  Uint8List? _optimisticCoverBytes;
 
-  Future<void> _pickCover() async {
-    if (!widget.isOwnProfile) return;
-    final picked = await PickedImage.pick(ImageSource.gallery);
-    if (picked == null) return;
-    setState(() => _uploadingCover = true);
+  Future<void> _pickAvatar() async {
+    if (!widget.isOwnProfile || _uploadingAvatar) return;
+    final picked = await PickedImage.pick(
+      ImageSource.gallery,
+      context: context,
+      initialAspectRatio: 1.0,
+      maxWidth: 800,
+      maxHeight: 800,
+    );
+    if (picked == null || !mounted) return;
+    setState(() {
+      _uploadingAvatar = true;
+      _optimisticAvatarBytes = picked.bytes;
+    });
     try {
-      Uint8List? imageBytes = picked.bytes;
+      final compressed = await picked.compressedUploadBytes();
+      Uint8List? imageBytes =
+          compressed.isNotEmpty ? compressed : picked.bytes;
       if (imageBytes == null && picked.dartFile != null) {
         imageBytes = await picked.dartFile!.readAsBytes();
       }
-
-      if (imageBytes != null) {
-        final url = await ImgbbService.uploadImage(imageBytes, fileName: '${widget.user.uid}.jpg');
-        if (url != null) {
-          await ref
-              .read(firestoreProvider)
-              .collection('users')
-              .doc(widget.user.uid)
-              .update({'coverPhotoUrl': url});
-        }
+      if (imageBytes == null || imageBytes.isEmpty) {
+        throw Exception('Fotoğraf verisi okunamadı.');
       }
+      if (mounted && _optimisticAvatarBytes == null) {
+        setState(() => _optimisticAvatarBytes = imageBytes);
+      }
+      final ts = DateTime.now().millisecondsSinceEpoch;
+      final url = await ImgbbService.uploadImage(
+        imageBytes,
+        fileName: '${widget.user.uid}_$ts.jpg',
+      );
+      if (url != null && url.isNotEmpty) {
+        if (mounted) {
+          SafeNetworkImage.prewarmUrl(context, url, targetWidth: 240);
+        }
+        await ref
+            .read(firestoreProvider)
+            .collection('users')
+            .doc(widget.user.uid)
+            .update({'photoUrl': url});
+        if (mounted) {
+          TopSnackBar.showSnackBar(
+            context,
+            const SnackBar(
+              content: Text('Profil fotoğrafı güncellendi.'),
+              backgroundColor: AppColors.success,
+            ),
+          );
+        }
+      } else {
+        throw Exception('Fotoğraf sunucuya yüklenemedi.');
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() => _optimisticAvatarBytes = null);
+        TopSnackBar.showSnackBar(
+          context,
+          SnackBar(
+            content: Text('Profil fotoğrafı yüklenemedi: $e'),
+            backgroundColor: AppColors.error,
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _uploadingAvatar = false);
+    }
+  }
+
+  Future<void> _pickCover() async {
+    if (!widget.isOwnProfile || _uploadingCover) return;
+    final picked = await PickedImage.pick(
+      ImageSource.gallery,
+      context: context,
+    );
+    if (picked == null || !mounted) return;
+    setState(() {
+      _uploadingCover = true;
+      _optimisticCoverBytes = picked.bytes;
+    });
+    try {
+      final compressed = await picked.compressedUploadBytes();
+      Uint8List? imageBytes =
+          compressed.isNotEmpty ? compressed : picked.bytes;
+      if (imageBytes == null && picked.dartFile != null) {
+        imageBytes = await picked.dartFile!.readAsBytes();
+      }
+      if (imageBytes == null || imageBytes.isEmpty) {
+        throw Exception('Fotoğraf verisi okunamadı.');
+      }
+      if (mounted && _optimisticCoverBytes == null) {
+        setState(() => _optimisticCoverBytes = imageBytes);
+      }
+
+      final ts = DateTime.now().millisecondsSinceEpoch;
+      final url = await ImgbbService.uploadImage(
+        imageBytes,
+        fileName: '${widget.user.uid}_cover_$ts.jpg',
+      );
+      if (url == null || url.isEmpty) {
+        throw Exception('Kapak fotoğrafı sunucuya yüklenemedi.');
+      }
+
+      if (mounted) {
+        SafeNetworkImage.prewarmUrl(context, url, targetWidth: 480);
+      }
+      await ref
+          .read(firestoreProvider)
+          .collection('users')
+          .doc(widget.user.uid)
+          .update({'coverPhotoUrl': url});
+
       if (mounted) {
         TopSnackBar.showSnackBar(
             context,
@@ -64,6 +159,7 @@ class _ProfileHeroState extends ConsumerState<ProfileHero> {
       }
     } catch (e) {
       if (mounted) {
+        setState(() => _optimisticCoverBytes = null);
         TopSnackBar.showSnackBar(
             context,
             SnackBar(
@@ -101,14 +197,26 @@ class _ProfileHeroState extends ConsumerState<ProfileHero> {
                 Positioned.fill(
                   child: ClipRRect(
                     borderRadius: BorderRadius.circular(AppConstants.radiusXl),
-                    child: hasCover
-                        ? Image.network(
-                            user.coverPhotoUrl!,
+                    child: _optimisticCoverBytes != null
+                        ? Image.memory(
+                            _optimisticCoverBytes!,
+                            width: double.infinity,
+                            height: 210,
                             fit: BoxFit.cover,
-                            errorBuilder: (_, __, ___) =>
-                                const ProfileCoverFallback(),
+                            gaplessPlayback: true,
                           )
-                        : const ProfileCoverFallback(),
+                        : (hasCover
+                            ? SafeNetworkImage(
+                                key: ValueKey(
+                                    'cover_${user.uid}_${user.coverPhotoUrl}'),
+                                url: user.coverPhotoUrl,
+                                width: double.infinity,
+                                height: 210,
+                                maxCacheWidth: 480,
+                                fit: BoxFit.cover,
+                                errorWidget: const ProfileCoverFallback(),
+                              )
+                            : const ProfileCoverFallback()),
                   ),
                 ),
                 // Dark gradient overlay so the name/titles stay readable
@@ -224,39 +332,110 @@ class _ProfileHeroState extends ConsumerState<ProfileHero> {
     );
   }
 
+  @override
+  void didUpdateWidget(covariant ProfileHero oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!_uploadingAvatar &&
+        widget.user.photoUrl != oldWidget.user.photoUrl) {
+      _optimisticAvatarBytes = null;
+    }
+    if (!_uploadingCover &&
+        widget.user.coverPhotoUrl != oldWidget.user.coverPhotoUrl) {
+      _optimisticCoverBytes = null;
+    }
+  }
+
   Widget _buildAvatar() {
     final photoUrl = widget.user.photoUrl;
     final hasPhoto = photoUrl != null && photoUrl.isNotEmpty;
 
-    return GestureDetector(
-      // Tapping the avatar always opens the full-screen viewer; editing is
-      // only reached via the top-right "Düzenle" button.
-      onTap: hasPhoto ? () => openNetworkImageViewer(context, photoUrl) : null,
-      child: Container(
-        padding: const EdgeInsets.all(3),
-        decoration: BoxDecoration(
-          color: AppColors.surface,
-          shape: BoxShape.circle,
-          border: Border.all(color: AppColors.sargeGold, width: 2.5),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: 0.5),
-              blurRadius: 10,
-              offset: const Offset(0, 4),
+    return Stack(
+      clipBehavior: Clip.none,
+      children: [
+        GestureDetector(
+          onTap: hasPhoto
+              ? () => openNetworkImageViewer(context, photoUrl)
+              : (widget.isOwnProfile ? _pickAvatar : null),
+          child: Container(
+            padding: const EdgeInsets.all(3),
+            decoration: BoxDecoration(
+              color: AppColors.surface,
+              shape: BoxShape.circle,
+              border: Border.all(color: AppColors.sargeGold, width: 2.5),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: 0.5),
+                  blurRadius: 10,
+                  offset: const Offset(0, 4),
+                ),
+              ],
             ),
-          ],
+            child: Stack(
+              alignment: Alignment.center,
+              children: [
+                if (_optimisticAvatarBytes != null)
+                  ClipOval(
+                    child: Image.memory(
+                      _optimisticAvatarBytes!,
+                      width: 92,
+                      height: 92,
+                      fit: BoxFit.cover,
+                      gaplessPlayback: true,
+                    ),
+                  )
+                else
+                  SafeAvatar(
+                    key: ValueKey(
+                        'profile_avatar_${widget.user.uid}_${photoUrl ?? ''}'),
+                    url: photoUrl,
+                    radius: 46,
+                    backgroundColor: AppColors.surface2,
+                  ),
+                if (_uploadingAvatar)
+                  Container(
+                    width: 92,
+                    height: 92,
+                    decoration: const BoxDecoration(
+                      color: Colors.black54,
+                      shape: BoxShape.circle,
+                    ),
+                    child: const Center(
+                      child: SizedBox(
+                        width: 24,
+                        height: 24,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2.5,
+                          color: AppColors.sargeGold,
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
         ),
-        child: CircleAvatar(
-          radius: 46,
-          backgroundColor: AppColors.surface2,
-          backgroundImage: hasPhoto ? NetworkImage(photoUrl) : null,
-          onBackgroundImageError: hasPhoto ? (_, __) {} : null,
-          child: !hasPhoto
-              ? Icon(Icons.person_outline,
-                  size: 46, color: AppColors.textSecondary)
-              : null,
-        ),
-      ),
+        if (widget.isOwnProfile)
+          Positioned(
+            right: 0,
+            bottom: 0,
+            child: GestureDetector(
+              onTap: _pickAvatar,
+              child: Container(
+                padding: const EdgeInsets.all(6),
+                decoration: BoxDecoration(
+                  color: AppColors.sargeGold,
+                  shape: BoxShape.circle,
+                  border: Border.all(color: AppColors.surface, width: 2),
+                ),
+                child: const Icon(
+                  Icons.camera_alt,
+                  size: 14,
+                  color: Colors.black,
+                ),
+              ),
+            ),
+          ),
+      ],
     );
   }
 }

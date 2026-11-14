@@ -92,21 +92,65 @@ final workshopPresenceProvider = StreamProvider<List<LeaderboardEntry>>((ref) {
           (snap) => snap.docs.map((d) => LeaderboardEntry.fromDoc(d)).toList());
 });
 
-/// Stream of all bug reports, newest first.
+/// Stream of all app bug reports & suggestions (excludes workshop faults), newest first.
 final bugReportsProvider = StreamProvider<List<BugReport>>((ref) {
   final firestore = ref.watch(firestoreProvider);
   return firestore
       .collection('reports')
       .orderBy('createdAt', descending: true)
       .snapshots()
-      .map((snap) => snap.docs.map((d) => BugReport.fromDoc(d)).toList());
+      .map((snap) => snap.docs
+          .map((d) => BugReport.fromDoc(d))
+          .where((r) => !r.isWorkshopFault)
+          .toList());
+});
+
+/// Stream of all physical workshop fault / hazard reports, sorted with active
+/// dangerous faults at the top, followed by active normal faults, then resolved.
+final workshopFaultsProvider = StreamProvider<List<BugReport>>((ref) {
+  final firestore = ref.watch(firestoreProvider);
+  return firestore
+      .collection('reports')
+      .orderBy('createdAt', descending: true)
+      .snapshots()
+      .map((snap) {
+    final faults = snap.docs
+        .map((d) => BugReport.fromDoc(d))
+        .where((r) => r.isWorkshopFault)
+        .toList();
+    faults.sort((a, b) {
+      if (a.isResolved != b.isResolved) {
+        return a.isResolved ? 1 : -1;
+      }
+      if (!a.isResolved && a.isDangerFault != b.isDangerFault) {
+        return a.isDangerFault ? -1 : 1;
+      }
+      final aTime = a.createdAt ?? DateTime(2000);
+      final bTime = b.createdAt ?? DateTime(2000);
+      return bTime.compareTo(aTime);
+    });
+    return faults;
+  });
 });
 
 /// Stream of all club teams (Elektronik Harp, Roket, Mekanik, etc.).
+///
+/// Validates `memberIds` against active user profiles (`allUsersProvider`) so
+/// deleted/ghost user IDs never inflate team member counts.
 final clubTeamsProvider = StreamProvider<List<ClubTeam>>((ref) {
   final firestore = ref.watch(firestoreProvider);
+  final validUids = ref
+      .watch(allUsersProvider)
+      .valueOrNull
+      ?.map((u) => u.uid)
+      .toSet();
   return firestore.collection('teams').orderBy('name').snapshots().map(
-        (snap) => snap.docs.map((d) => ClubTeam.fromDoc(d)).toList(),
+        (snap) => snap.docs.map((d) {
+          final team = ClubTeam.fromDoc(d);
+          return validUids != null
+              ? team.withValidatedMembers(validUids)
+              : team;
+        }).toList(),
       );
 });
 
@@ -186,6 +230,7 @@ class TeamRepository {
     required String submittedByName,
     String? imageUrl,
     String type = 'bug',
+    String? location,
   }) async {
     final docRef = await _firestore.collection('reports').add({
       'title': title.trim(),
@@ -195,6 +240,8 @@ class TeamRepository {
       'createdAt': FieldValue.serverTimestamp(),
       'status': 'open',
       'type': type,
+      if (location != null && location.trim().isNotEmpty)
+        'location': location.trim(),
       'imageUrl': imageUrl,
     });
     return docRef.id;
@@ -238,6 +285,11 @@ final teamUnitListProvider = StreamProvider<List<Map<String, dynamic>>>((ref) {
 final teamUnitsProvider =
     StreamProvider.family<List<Map<String, dynamic>>, String>((ref, teamId) {
   final firestore = ref.watch(firestoreProvider);
+  final validUids = ref
+      .watch(allUsersProvider)
+      .valueOrNull
+      ?.map((u) => u.uid)
+      .toSet();
   return firestore
       .collection('units')
       .where('teamId', isEqualTo: teamId)
@@ -245,11 +297,21 @@ final teamUnitsProvider =
       .map((snap) {
     final units = snap.docs.map((d) {
       final data = d.data();
+      final rawMembers = (data['memberUids'] as List?)
+              ?.map((e) => e.toString())
+              .where((e) => e.isNotEmpty)
+              .toSet()
+              .toList() ??
+          const <String>[];
+      final memberUids = validUids != null
+          ? rawMembers.where(validUids.contains).toList()
+          : rawMembers;
       return {
         'id': d.id,
         'name': data['name'] as String? ?? '',
         'teamId': data['teamId'] as String? ?? '',
         'unitLeadUid': data['unitLeadUid'] as String? ?? '',
+        'memberUids': memberUids,
       };
     }).toList();
     units.sort((a, b) => (a['name'] as String).compareTo(b['name'] as String));
@@ -257,7 +319,7 @@ final teamUnitsProvider =
   });
 });
 
-/// Stream of team members (users whose uid is in team.memberIds).
+/// Stream of team members (only active users whose uid is in team.memberIds).
 final teamMembersProvider =
     StreamProvider.family<List<AppUser>, String>((ref, teamId) {
   final firestore = ref.watch(firestoreProvider);
@@ -267,56 +329,31 @@ final teamMembersProvider =
       .snapshots()
       .asyncMap((teamDoc) async {
     final data = teamDoc.data();
-    final memberIds =
-        (data?['memberIds'] as List?)?.map((e) => e.toString()).toList() ?? [];
-    if (memberIds.isEmpty)
-      memberIds.add(
-          'dummy_id'); // Just to allow execution, we also need board members
-
-    // Fetch board members
-    final boardSnap = await firestore.collection('users').where('role',
-        whereIn: [
-          'board_president',
-          'board_vice_president',
-          'board_member'
-        ]).get();
+    final memberIds = (data?['memberIds'] as List?)
+            ?.map((e) => e.toString())
+            .where((e) => e.isNotEmpty)
+            .toSet()
+            .toList() ??
+        [];
+    if (memberIds.isEmpty) return <AppUser>[];
 
     final users = <AppUser>[];
-    for (final doc in boardSnap.docs) {
-      users.add(AppUser.fromDoc(doc));
+    final addedUids = <String>{};
+
+    final chunks = <List<String>>[];
+    for (var i = 0; i < memberIds.length; i += 10) {
+      chunks.add(memberIds.sublist(
+          i, i + 10 > memberIds.length ? memberIds.length : i + 10));
     }
-
-    // Add users by titles (if any)
-    final titlesSnap = await firestore.collection('users').get();
-    for (final doc in titlesSnap.docs) {
-      if (!users.any((u) => u.uid == doc.id)) {
-        final appUser = AppUser.fromDoc(doc);
-        if (appUser.isBoardMember) {
-          users.add(appUser);
-        }
-      }
-    }
-
-    // Remove duplicates and keep track of added users
-    final addedUids = users.map((u) => u.uid).toSet();
-
-    // Fetch team members
-    if (memberIds.isNotEmpty && memberIds.first != 'dummy_id') {
-      final chunks = <List<String>>[];
-      for (var i = 0; i < memberIds.length; i += 10) {
-        chunks.add(memberIds.sublist(
-            i, i + 10 > memberIds.length ? memberIds.length : i + 10));
-      }
-      for (final chunk in chunks) {
-        final snap = await firestore
-            .collection('users')
-            .where(FieldPath.documentId, whereIn: chunk)
-            .get();
-        for (final doc in snap.docs) {
-          if (!addedUids.contains(doc.id)) {
-            users.add(AppUser.fromDoc(doc));
-            addedUids.add(doc.id);
-          }
+    for (final chunk in chunks) {
+      final snap = await firestore
+          .collection('users')
+          .where(FieldPath.documentId, whereIn: chunk)
+          .get();
+      for (final doc in snap.docs) {
+        if (!addedUids.contains(doc.id)) {
+          users.add(AppUser.fromDoc(doc));
+          addedUids.add(doc.id);
         }
       }
     }
@@ -332,12 +369,20 @@ final teamMembersProvider =
 final teamUnitsListProvider =
     StreamProvider.family<List<TeamUnit>, String>((ref, teamId) {
   final firestore = ref.watch(firestoreProvider);
+  final validUids = ref
+      .watch(allUsersProvider)
+      .valueOrNull
+      ?.map((u) => u.uid)
+      .toSet();
   return firestore
       .collection('units')
       .where('teamId', isEqualTo: teamId)
       .snapshots()
       .map((snap) {
-    final units = snap.docs.map((d) => TeamUnit.fromDoc(d)).toList();
+    final units = snap.docs.map((d) {
+      final unit = TeamUnit.fromDoc(d);
+      return validUids != null ? unit.withValidatedMembers(validUids) : unit;
+    }).toList();
     units.sort((a, b) => a.name.compareTo(b.name));
     return units;
   });
@@ -346,11 +391,20 @@ final teamUnitsListProvider =
 /// Live stream of a single unit document.
 final unitDocProvider = StreamProvider.family<TeamUnit?, String>((ref, unitId) {
   final firestore = ref.watch(firestoreProvider);
+  final validUids = ref
+      .watch(allUsersProvider)
+      .valueOrNull
+      ?.map((u) => u.uid)
+      .toSet();
   return firestore
       .collection('units')
       .doc(unitId)
       .snapshots()
-      .map((doc) => doc.exists ? TeamUnit.fromDoc(doc) : null);
+      .map((doc) {
+    if (!doc.exists) return null;
+    final unit = TeamUnit.fromDoc(doc);
+    return validUids != null ? unit.withValidatedMembers(validUids) : unit;
+  });
 });
 
 /// Resolves a unit's members into full [AppUser] profiles.

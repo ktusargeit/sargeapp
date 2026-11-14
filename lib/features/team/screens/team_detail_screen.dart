@@ -88,110 +88,75 @@ class _TeamDetailScreenState extends ConsumerState<TeamDetailScreen>
                 child: Text('Takım bulunamadı.',
                     style: TextStyle(color: AppColors.textSecondary)));
           }
+          final resolvedTeam = team;
 
-          final isCaptain = currentUid != null && team.leadUid == currentUid;
+          final isCaptain =
+              currentUid != null && resolvedTeam.leadUid == currentUid;
           final canManage = isAdmin || isCaptain;
+          final hasHeaderDetails = (resolvedTeam.photoUrl != null &&
+                  resolvedTeam.photoUrl!.isNotEmpty) ||
+              resolvedTeam.hasLead ||
+              resolvedTeam.description.isNotEmpty;
 
-          return Column(
-            children: [
-              Container(
-                color: AppColors.surface,
-                padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    if (team.photoUrl != null && team.photoUrl!.isNotEmpty)
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: 12),
-                        child: ClipRRect(
-                          borderRadius: BorderRadius.circular(14),
-                          child: SafeNetworkImage(
-                            url: team.photoUrl,
-                            height: 160,
-                            width: double.infinity,
-                            fit: BoxFit.cover,
-                          ),
-                        ),
-                      ),
-                    Row(
+          return NestedScrollView(
+            headerSliverBuilder: (context, innerBoxIsScrolled) => [
+              if (hasHeaderDetails)
+                SliverToBoxAdapter(
+                  child: Container(
+                    color: AppColors.surface,
+                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 10),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Expanded(
-                          child: Text(
-                            team.name,
-                            style: TextStyle(
-                                color: AppColors.textPrimary,
-                                fontSize: 20,
-                                fontWeight: FontWeight.w700),
-                          ),
-                        ),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 10, vertical: 4),
-                          decoration: BoxDecoration(
-                            color: team.isActive
-                                ? AppColors.success.withValues(alpha: 0.12)
-                                : AppColors.error.withValues(alpha: 0.12),
-                            borderRadius: BorderRadius.circular(6),
-                            border: Border.all(
-                              color: team.isActive
-                                  ? AppColors.success.withValues(alpha: 0.4)
-                                  : AppColors.error.withValues(alpha: 0.4),
+                        if (resolvedTeam.photoUrl != null &&
+                            resolvedTeam.photoUrl!.isNotEmpty)
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 10),
+                            child: ClipRRect(
+                              borderRadius: BorderRadius.circular(14),
+                              child: SafeNetworkImage(
+                                key: ValueKey(
+                                    'team_detail_photo_${resolvedTeam.id}_${resolvedTeam.photoUrl}'),
+                                url: resolvedTeam.photoUrl,
+                                height: 160,
+                                width: double.infinity,
+                                fit: BoxFit.cover,
+                              ),
                             ),
                           ),
-                          child: Text(
-                            team.isActive ? 'AKTİF' : 'PASİF',
+                        if (resolvedTeam.hasLead)
+                          TeamCaptainRow(team: resolvedTeam),
+                        if (resolvedTeam.description.isNotEmpty) ...[
+                          if (resolvedTeam.hasLead) const SizedBox(height: 6),
+                          Text(
+                            resolvedTeam.description,
                             style: TextStyle(
-                              color: team.isActive
-                                  ? AppColors.success
-                                  : AppColors.error,
-                              fontSize: 11,
-                              fontWeight: FontWeight.w700,
+                              color: AppColors.textSecondary,
+                              fontSize: 13.5,
+                              height: 1.45,
                             ),
                           ),
-                        ),
+                        ],
                       ],
                     ),
-                    const SizedBox(height: 4),
-                    if (team.hasLead) TeamCaptainRow(team: team),
-                    if (team.description.isNotEmpty) ...[
-                      const SizedBox(height: 6),
-                      Text(
-                        team.description,
-                        style: TextStyle(
-                            color: AppColors.textSecondary,
-                            fontSize: 14,
-                            height: 1.5),
-                      ),
-                    ],
-                  ],
+                  ),
                 ),
-              ),
-              Divider(height: 1, color: AppColors.border),
-              Container(
-                color: AppColors.surface,
-                child: TabBar(
-                  controller: _tabController,
-                  indicatorColor: AppColors.teamAccent,
-                  labelColor: AppColors.textPrimary,
-                  unselectedLabelColor: AppColors.textSecondary,
-                  tabs: const [
-                    Tab(text: 'Birimler'),
-                    Tab(text: 'Üyeler'),
-                  ],
-                ),
-              ),
-              Divider(height: 1, color: AppColors.border),
-              Expanded(
-                child: TabBarView(
-                  controller: _tabController,
-                  children: [
-                    TeamUnitsTab(team: team, canManage: canManage),
-                    TeamMembersTab(
-                        team: team, canManage: canManage, isAdmin: isAdmin),
-                  ],
+              SliverPersistentHeader(
+                pinned: true,
+                delegate: _TeamPinnedHeaderDelegate(
+                  team: resolvedTeam,
+                  tabController: _tabController,
                 ),
               ),
             ],
+            body: TabBarView(
+              controller: _tabController,
+              children: [
+                TeamUnitsTab(team: resolvedTeam, canManage: canManage),
+                TeamMembersTab(
+                    team: resolvedTeam, canManage: canManage, isAdmin: isAdmin),
+              ],
+            ),
           );
         },
         loading: () => const Center(
@@ -232,11 +197,14 @@ class _TeamDetailScreenState extends ConsumerState<TeamDetailScreen>
       final image = await PickedImage.pick(picked);
       if (image == null) return;
       
-      var uploadBytes = image.bytes;
+      final compressed = await image.compressedUploadBytes();
+      var uploadBytes = compressed.isNotEmpty ? compressed : image.bytes;
       if (uploadBytes == null && image.dartFile != null) {
         uploadBytes = await image.dartFile!.readAsBytes();
       }
-      if (uploadBytes == null) throw Exception('No image data');
+      if (uploadBytes == null || uploadBytes.isEmpty) {
+        throw Exception('No image data');
+      }
       
       final url = await ImgbbService.uploadImage(uploadBytes);
       if (url == null) throw Exception('Image upload failed');
@@ -420,5 +388,132 @@ class TeamCaptainRow extends ConsumerWidget {
                   child: CircularProgressIndicator(strokeWidth: 1)))),
       error: (_, __) => const SizedBox.shrink(),
     );
+  }
+}
+
+class _TeamPinnedHeaderDelegate extends SliverPersistentHeaderDelegate {
+  final ClubTeam team;
+  final TabController tabController;
+
+  _TeamPinnedHeaderDelegate({
+    required this.team,
+    required this.tabController,
+  });
+
+  @override
+  double get minExtent => 94;
+
+  @override
+  double get maxExtent => 94;
+
+  @override
+  Widget build(
+      BuildContext context, double shrinkOffset, bool overlapsContent) {
+    return Container(
+      height: 94,
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        border: Border(
+          bottom: BorderSide(color: AppColors.border, width: 1),
+        ),
+      ),
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.end,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    team.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: AppColors.textPrimary,
+                      fontSize: 18,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                  decoration: BoxDecoration(
+                    color: AppColors.surface2,
+                    borderRadius: BorderRadius.circular(6),
+                    border: Border.all(color: AppColors.border),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.people_outline,
+                          size: 13, color: AppColors.textSecondary),
+                      const SizedBox(width: 4),
+                      Text(
+                        '${team.memberIds.length} üye',
+                        style: TextStyle(
+                          color: AppColors.textSecondary,
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: team.isActive
+                        ? AppColors.success.withValues(alpha: 0.12)
+                        : AppColors.error.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(6),
+                    border: Border.all(
+                      color: team.isActive
+                          ? AppColors.success.withValues(alpha: 0.4)
+                          : AppColors.error.withValues(alpha: 0.4),
+                    ),
+                  ),
+                  child: Text(
+                    team.isActive ? 'AKTİF' : 'PASİF',
+                    style: TextStyle(
+                      color:
+                          team.isActive ? AppColors.success : AppColors.error,
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          SizedBox(
+            height: 44,
+            child: TabBar(
+              controller: tabController,
+              indicatorColor: AppColors.teamAccent,
+              labelColor: AppColors.textPrimary,
+              unselectedLabelColor: AppColors.textSecondary,
+              tabs: [
+                const Tab(text: 'Birimler'),
+                Tab(text: 'Üyeler (${team.memberIds.length})'),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  @override
+  bool shouldRebuild(covariant _TeamPinnedHeaderDelegate oldDelegate) {
+    return oldDelegate.team.id != team.id ||
+        oldDelegate.team.name != team.name ||
+        oldDelegate.team.isActive != team.isActive ||
+        oldDelegate.team.memberIds.length != team.memberIds.length ||
+        oldDelegate.tabController != tabController;
   }
 }

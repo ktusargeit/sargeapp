@@ -17,6 +17,7 @@ import '../../features/about/screens/about_screen.dart';
 import '../../features/about/screens/all_members_screen.dart';
 import '../../features/contact/screens/contact_screen.dart';
 import '../../features/reports/screens/report_bug_screen.dart';
+import '../../features/reports/screens/workshop_fault_screen.dart';
 import '../../features/auth/screens/login_screen.dart';
 import '../../features/auth/screens/register_screen.dart';
 import '../../features/auth/screens/pending_approval_screen.dart';
@@ -72,6 +73,7 @@ const _shellAllowedRoutes = {
   '/all-members',
   '/contact',
   '/report-bug',
+  '/report-fault',
   '/settings',
   '/store',
   '/admin',
@@ -395,6 +397,16 @@ class AppRouter {
                 final extra = state.extra;
                 return ReportBugScreen(
                   initialReportId: extra is String ? extra : null,
+                );
+              },
+            ),
+            GoRoute(
+              path: '/report-fault',
+              name: 'report-fault',
+              builder: (context, state) {
+                final extra = state.extra;
+                return WorkshopFaultScreen(
+                  initialFaultId: extra is String ? extra : null,
                 );
               },
             ),

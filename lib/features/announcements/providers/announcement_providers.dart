@@ -49,48 +49,49 @@ class AnnouncementRepository {
       'targetTeamIds': targetTeamIds,
     });
 
-    // Send notifications in background
+    // Send notifications immediately in a single OneSignal batch/broadcast
     Future(() async {
-      if (targetType == 'club') {
-        final usersSnap = await _firestore.collection('users').get();
-        for (final userDoc in usersSnap.docs) {
-          try {
-            await _notifService.send(
-              recipientId: userDoc.id,
-              title: 'Yeni Duyuru: $title',
-              body: description.isNotEmpty
-                  ? description
-                  : 'Yeni bir kulüp duyurusu yayınlandı.',
-              type: 'announcement',
-              relatedId: docRef.id,
-            );
-          } catch (_) {}
+      try {
+        if (targetType == 'club') {
+          final usersSnap = await _firestore.collection('users').get();
+          await _notifService.sendBatch(
+            recipientIds: usersSnap.docs.map((d) => d.id),
+            title: 'Yeni Duyuru: $title',
+            body: description.isNotEmpty
+                ? description
+                : 'Yeni bir kulüp duyurusu yayınlandı.',
+            type: 'announcement',
+            relatedId: docRef.id,
+            senderUid: createdBy,
+            senderName: createdByName,
+            broadcastPush: true,
+          );
+        } else {
+          // Send to selected team members in a single batch
+          final notifiedUids = <String>{};
+          for (final teamId in targetTeamIds) {
+            final teamDoc =
+                await _firestore.collection('teams').doc(teamId).get();
+            final memberIds = (teamDoc.data()?['memberIds'] as List?)
+                    ?.map((e) => e.toString())
+                    .toList() ??
+                [];
+            notifiedUids.addAll(memberIds);
+          }
+          await _notifService.sendBatch(
+            recipientIds: notifiedUids,
+            title: 'Yeni Duyuru: $title',
+            body: description.isNotEmpty
+                ? description
+                : 'Takımınıza yeni bir duyuru yayınlandı.',
+            type: 'announcement',
+            relatedId: docRef.id,
+            senderUid: createdBy,
+            senderName: createdByName,
+          );
         }
-      } else {
-        // Send to selected team members
-        final notifiedUids = <String>{};
-        for (final teamId in targetTeamIds) {
-          final teamDoc =
-              await _firestore.collection('teams').doc(teamId).get();
-          final memberIds = (teamDoc.data()?['memberIds'] as List?)
-                  ?.map((e) => e.toString())
-                  .toList() ??
-              [];
-          notifiedUids.addAll(memberIds);
-        }
-        for (final uid in notifiedUids) {
-          try {
-            await _notifService.send(
-              recipientId: uid,
-              title: 'Yeni Duyuru: $title',
-              body: description.isNotEmpty
-                  ? description
-                  : 'Takımınıza yeni bir duyuru yayınlandı.',
-              type: 'announcement',
-              relatedId: docRef.id,
-            );
-          } catch (_) {}
-        }
+      } catch (e) {
+        debugPrint('Announcement notify failed: $e');
       }
     });
 

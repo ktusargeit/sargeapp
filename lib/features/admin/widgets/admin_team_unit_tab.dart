@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/providers/auth_providers.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/utils/operation_feedback.dart';
+import '../../../core/widgets/safe_network_image.dart';
 import '../../team/models/team_models.dart';
 import '../../team/providers/team_providers.dart';
 import '../admin_permissions.dart';
@@ -106,18 +107,19 @@ class AdminTeamCard extends ConsumerWidget {
                 borderRadius: BorderRadius.circular(10),
                 border: Border.all(
                     color: AppColors.teamAccent.withValues(alpha: 0.3)),
-                image: team.photoUrl != null && team.photoUrl!.isNotEmpty
-                    ? DecorationImage(
-                        image: NetworkImage(team.photoUrl!),
-                        fit: BoxFit.cover,
-                        onError: (_, __) {},
-                      )
-                    : null,
               ),
-              child: team.photoUrl == null || team.photoUrl!.isEmpty
-                  ? const Icon(Icons.groups_outlined,
-                      size: 22, color: AppColors.teamAccent)
-                  : null,
+              clipBehavior: Clip.antiAlias,
+              child: team.photoUrl != null && team.photoUrl!.isNotEmpty
+                  ? SafeNetworkImage(
+                      url: team.photoUrl!,
+                      width: 42,
+                      height: 42,
+                      fit: BoxFit.cover,
+                      errorWidget: const Icon(Icons.groups_outlined,
+                          size: 22, color: AppColors.teamAccent),
+                    )
+                  : const Icon(Icons.groups_outlined,
+                      size: 22, color: AppColors.teamAccent),
             ),
             const SizedBox(width: 12),
             Expanded(

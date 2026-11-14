@@ -754,8 +754,9 @@ class _AddTaskDialogState extends ConsumerState<AddTaskDialog> {
       if (mounted) Navigator.pop(context, successMsg);
 
       Future(() async {
-        for (final recipient in recipients) {
-          try {
+        try {
+          if (recipients.length == 1) {
+            final recipient = recipients.first;
             final docRef = await firestore.collection('tasks').add({
               'title': titleStr,
               'description': descStr,
@@ -782,8 +783,42 @@ class _AddTaskDialogState extends ConsumerState<AddTaskDialog> {
               type: 'task_assigned',
               relatedId: docRef.id,
             );
-          } catch (_) {}
-        }
+          } else {
+            final batch = firestore.batch();
+            String? firstTaskId;
+            for (final recipient in recipients) {
+              final docRef = firestore.collection('tasks').doc();
+              firstTaskId ??= docRef.id;
+              batch.set(docRef, {
+                'title': titleStr,
+                'description': descStr,
+                'assignedTo': recipient.uid,
+                'assignedToName': recipient.name,
+                'assignedByName': assignedByName,
+                'assignedBy': assignedBy,
+                'points': points,
+                'status': 'assigned',
+                'createdAt': FieldValue.serverTimestamp(),
+                'teamId': teamId,
+                'teamName': teamName,
+                'unitId': unitId,
+                'unitName': unitName,
+                'pointsAwarded': false,
+                'imageUrl': imageUrl,
+                'bulkGroupId': bulkGroupId,
+                'assignmentMode': modeName,
+              });
+            }
+            await batch.commit();
+            await notifService.sendBatch(
+              recipientIds: recipients.map((r) => r.uid),
+              title: 'Yeni görev atandı',
+              body: 'Sana "$titleStr" görevi atandı.',
+              type: 'task_assigned',
+              relatedId: firstTaskId,
+            );
+          }
+        } catch (_) {}
       });
     } catch (e) {
       setState(() => _loading = false);

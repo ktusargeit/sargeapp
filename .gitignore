@@ -5,9 +5,13 @@
 
 # Derleme/geçici dosyalar
 /build/
+android/build/
 .dart_tool/
 .flutter-plugins
 .flutter-plugins-dependencies
+*.apk
+*.aab
+*.log
 
 # IDE dosyaları
 .vscode/
@@ -24,3 +28,7 @@ Thumbs.db
 android/key.properties
 *.jks
 *.keystore
+
+# Geçici betikler ve yedekler
+*.py
+*_backup.png

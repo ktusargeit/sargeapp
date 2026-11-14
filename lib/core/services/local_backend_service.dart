@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 
 import '../../features/notifications/providers/notification_providers.dart';
+import 'onesignal_service.dart';
 
 /// In-app replacement for the former Cloud Functions (`functions/index.js`).
 ///
@@ -72,21 +73,16 @@ class LocalBackend {
       }
 
       targets.remove(senderUid);
-      final service = NotificationService(_db);
-      for (final uid in targets) {
-        try {
-          await service.sendThreaded(
-            recipientId: uid,
-            title: 'Görev yorumu: $title',
-            body: body,
-            type: 'task_comment',
-            relatedId: taskId,
-            senderUid: senderUid,
-            senderName: senderName,
-          );
-        } catch (e) {
-          debugPrint('task comment notify failed for $uid: $e');
-        }
+      if (targets.isNotEmpty) {
+        await NotificationService(_db).sendThreadedBatch(
+          recipientIds: targets,
+          title: 'Görev yorumu: $title',
+          body: body,
+          type: 'task_comment',
+          relatedId: taskId,
+          senderUid: senderUid,
+          senderName: senderName,
+        );
       }
 
       // Mentions (@ihatakımı, @yk, @eh, etc.)
@@ -348,22 +344,15 @@ class LocalBackend {
         ? '$senderName, "$contextTitle" içinde sizden bahsetti: "$snippet"'
         : '$senderName, "$contextTitle" içinde sizden bahsetti.';
 
-    final service = NotificationService(_db);
-    for (final uid in targetUids) {
-      try {
-        await service.sendThreaded(
-          recipientId: uid,
-          title: notifTitle,
-          body: notifBody,
-          type: type,
-          relatedId: relatedId,
-          senderUid: senderUid,
-          senderName: senderName,
-        );
-      } catch (e) {
-        debugPrint('Failed to send mention notification to $uid: $e');
-      }
-    }
+    await NotificationService(_db).sendThreadedBatch(
+      recipientIds: targetUids,
+      title: notifTitle,
+      body: notifBody,
+      type: type,
+      relatedId: relatedId,
+      senderUid: senderUid,
+      senderName: senderName,
+    );
   }
 
   // ───────────────────────────── Weekly jobs ─────────────────────────────
@@ -392,9 +381,46 @@ class LocalBackend {
       if (role == 'admin') {
         await runCleaningWeekNotify();
         await runWeeklyReset(user.uid);
+        await cleanupGhostTeamAndUnitMembers();
       }
     } catch (e) {
       debugPrint('runScheduledJobs check failed: $e');
+    }
+  }
+
+  /// Cleans up deleted/ghost user UIDs from `teams.memberIds` and
+  /// `units.memberUids` in Firestore so stored arrays stay accurate.
+  static Future<void> cleanupGhostTeamAndUnitMembers() async {
+    try {
+      final usersSnap = await _db.collection('users').get();
+      final validUids = usersSnap.docs.map((d) => d.id).toSet();
+      if (validUids.isEmpty) return;
+
+      final teamsSnap = await _db.collection('teams').get();
+      for (final doc in teamsSnap.docs) {
+        final raw = (doc.data()['memberIds'] as List?)
+                ?.map((e) => e.toString())
+                .toList() ??
+            const <String>[];
+        final cleaned = raw.where(validUids.contains).toSet().toList();
+        if (cleaned.length != raw.length) {
+          await doc.reference.update({'memberIds': cleaned});
+        }
+      }
+
+      final unitsSnap = await _db.collection('units').get();
+      for (final doc in unitsSnap.docs) {
+        final raw = (doc.data()['memberUids'] as List?)
+                ?.map((e) => e.toString())
+                .toList() ??
+            const <String>[];
+        final cleaned = raw.where(validUids.contains).toSet().toList();
+        if (cleaned.length != raw.length) {
+          await doc.reference.update({'memberUids': cleaned});
+        }
+      }
+    } catch (e) {
+      debugPrint('cleanupGhostTeamAndUnitMembers skipped: $e');
     }
   }
 
@@ -418,6 +444,7 @@ class LocalBackend {
       final uids = (await _resolveResponsibleUids(data)).toSet()
         ..removeWhere((e) => e.isEmpty);
 
+      var didNotify = false;
       await _db.runTransaction((txn) async {
         final fresh = await txn.get(ref);
         if (!fresh.exists) return;
@@ -439,7 +466,18 @@ class LocalBackend {
           });
         }
         txn.update(ref, {'notifiedAt': ts});
+        didNotify = true;
       });
+
+      if (didNotify && uids.isNotEmpty) {
+        unawaited(OneSignalService.sendPush(
+          recipientUids: uids.toList(),
+          title: 'Temizlik sırası sizde',
+          body: 'Bu hafta temizlik/malzeme alma sırası sizde.',
+          type: 'cleaning',
+          relatedId: weekKey,
+        ));
+      }
     } catch (e) {
       debugPrint('runCleaningWeekNotify failed: $e');
     }
@@ -605,84 +643,24 @@ class LocalBackend {
   }
 }
 
-/// Replacement for `sendPushOnNotification` / `sendPushOnNotificationUpdate`.
+/// Runs weekly/scheduled maintenance jobs once per sign-in.
 ///
-/// Listens to the signed-in user's notification documents and shows a local
-/// OS notification for each new (or incremented) unread one. Works while the
-/// app is running (foreground or in the background until the OS kills it).
+/// NOTE: Real-time push notifications are delivered directly to all devices via
+/// OneSignal (even when the app is completely closed), so we do NOT listen to
+/// Firestore notification snapshots here to avoid delayed/batched local popups
+/// when the app wakes up.
 class NotificationWatcher {
-  NotificationWatcher(this._plugin);
+  NotificationWatcher([this._plugin]);
 
-  final FlutterLocalNotificationsPlugin _plugin;
+  // Kept for backwards-compatible constructor signature.
+  // ignore: unused_field
+  final FlutterLocalNotificationsPlugin? _plugin;
   StreamSubscription? _authSub;
-  StreamSubscription? _notifSub;
 
   void start() {
     _authSub ??= FirebaseAuth.instance.authStateChanges().listen((user) {
-      _notifSub?.cancel();
-      _notifSub = null;
       if (user == null) return;
-      _listen(user.uid);
-      // Also run the weekly "scheduled" jobs once per sign-in / app start.
       LocalBackend.runScheduledJobs();
     });
-  }
-
-  void _listen(String uid) {
-    var first = true;
-    _notifSub = FirebaseFirestore.instance
-        .collection('notifications')
-        .where('recipientId', isEqualTo: uid)
-        .snapshots()
-        .listen((snap) {
-      // The first snapshot is the existing backlog — don't spam on startup.
-      if (first) {
-        first = false;
-        return;
-      }
-      for (final change in snap.docChanges) {
-        if (change.type == DocumentChangeType.removed) continue;
-        if (change.doc.metadata.hasPendingWrites) continue;
-        final data = change.doc.data();
-        if (data == null || data['isRead'] == true) continue;
-
-        final type = data['type'] as String?;
-        final relatedId = data['relatedId'] as String?;
-        if (type != null &&
-            relatedId != null &&
-            PresenceService.localActiveThread == threadKeyFor(type, relatedId)) {
-          continue; // user is looking at this conversation right now
-        }
-        _show(change.doc.id, data);
-      }
-    }, onError: (e) => debugPrint('NotificationWatcher error: $e'));
-  }
-
-  void _show(String docId, Map<String, dynamic> data) {
-    final title = (data['title'] as String?) ?? 'SARGE';
-    final body = (data['body'] as String?) ?? '';
-    final count = (data['count'] as num?)?.toInt() ?? 0;
-    final displayBody = count > 1 ? '$body ($count yeni mesaj)' : body;
-    final type = (data['type'] as String?) ?? '';
-    final relatedId = (data['relatedId'] as String?) ?? '';
-
-    const details = NotificationDetails(
-      android: AndroidNotificationDetails(
-        'announcements',
-        'Duyurular',
-        channelDescription: 'Yeni duyuru ve görev bildirimleri',
-        importance: Importance.high,
-        priority: Priority.high,
-      ),
-    );
-    // Same doc id → same notification id, so grouped threads REPLACE the
-    // previous OS notification instead of stacking (like the old collapseKey).
-    _plugin.show(
-      docId.hashCode & 0x7fffffff,
-      title,
-      displayBody,
-      details,
-      payload: '$type|$relatedId',
-    );
   }
 }

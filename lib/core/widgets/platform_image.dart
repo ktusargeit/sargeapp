@@ -2,8 +2,9 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
-/// Cross-platform image display widget.
-/// On web: shows from bytes. On native: shows from File.
+/// Cross-platform image display widget for locally picked/cropped images.
+/// Always prefers in-memory [bytes] (which contains the cropped & compressed
+/// image on both web and native), falling back to [file] on native if needed.
 class PlatformImageFile extends StatelessWidget {
   final Uint8List? bytes;
   final File? file;
@@ -25,7 +26,7 @@ class PlatformImageFile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     ImageProvider? provider;
-    if (kIsWeb && bytes != null) {
+    if (bytes != null && bytes!.isNotEmpty) {
       provider = MemoryImage(bytes!);
     } else if (!kIsWeb && file != null) {
       provider = FileImage(file!);
@@ -46,6 +47,7 @@ class PlatformImageFile extends StatelessWidget {
         width: width,
         height: height,
         fit: fit,
+        gaplessPlayback: true,
       ),
     );
   }

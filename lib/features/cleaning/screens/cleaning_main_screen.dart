@@ -1,4 +1,3 @@
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -6,6 +5,7 @@ import '../../../core/models/app_user.dart';
 import '../../../core/providers/auth_providers.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/utils/operation_feedback.dart';
+import '../../../core/widgets/safe_network_image.dart';
 import '../models/cleaning_models.dart';
 import '../providers/cleaning_permissions.dart';
 import '../providers/cleaning_providers.dart';
@@ -252,18 +252,11 @@ class _PersonChip extends ConsumerWidget {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          CircleAvatar(
+          SafeAvatar(
+            key: ValueKey('clean_main_${user.uid}_${photoUrl ?? ''}'),
+            url: photoUrl,
             radius: 12,
             backgroundColor: AppColors.surface3,
-            backgroundImage: photoUrl != null && photoUrl.isNotEmpty
-                ? CachedNetworkImageProvider(photoUrl)
-                : null,
-            onBackgroundImageError:
-                photoUrl?.isNotEmpty == true ? (_, __) {} : null,
-            child: photoUrl == null || photoUrl.isEmpty
-                ? Icon(Icons.person_outline,
-                    size: 14, color: AppColors.textSecondary)
-                : null,
           ),
           const SizedBox(width: 6),
           Text(displayName,

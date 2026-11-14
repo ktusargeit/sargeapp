@@ -6,6 +6,7 @@ import '../../../core/providers/auth_providers.dart';
 import '../../../core/widgets/empty_state.dart';
 import '../../announcements/models/announcement_models.dart';
 import '../../announcements/providers/announcement_providers.dart';
+import '../../reports/screens/workshop_fault_screen.dart';
 import '../widgets/announcement_feed.dart';
 import '../widgets/dashboard_summary_cards.dart';
 
@@ -78,7 +79,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
               child: ListView(
                 padding: const EdgeInsets.all(AppConstants.spacingMd),
                 children: [
-
+                  const WorkshopFaultAlertBanner(),
                   Padding(
                     padding: const EdgeInsets.only(left: 4, bottom: 8),
                     child: Text(

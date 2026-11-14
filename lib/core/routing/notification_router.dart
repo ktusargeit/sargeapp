@@ -21,6 +21,8 @@ String locationForNotificationType(String? type, {String? relatedId}) {
     case 'report_reply':
     case 'report':
       return '/report-bug';
+    case 'workshop_fault':
+      return '/report-fault';
     case 'team_application':
       return id != null ? '/team/$id' : '/team';
     case 'cleaning':

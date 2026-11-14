@@ -386,11 +386,15 @@ class _TeamScreenState extends ConsumerState<TeamScreen>
                       try {
                         String? photoUrl;
                         if (pickedImage != null) {
-                          var uploadBytes = pickedImage!.bytes;
+                          final compressed =
+                              await pickedImage!.compressedUploadBytes();
+                          var uploadBytes = compressed.isNotEmpty
+                              ? compressed
+                              : pickedImage!.bytes;
                           if (uploadBytes == null && pickedImage!.dartFile != null) {
                             uploadBytes = await pickedImage!.dartFile!.readAsBytes();
                           }
-                          if (uploadBytes != null) {
+                          if (uploadBytes != null && uploadBytes.isNotEmpty) {
                             photoUrl = await ImgbbService.uploadImage(uploadBytes);
                             if (photoUrl == null) throw Exception('Image upload failed');
                           }
@@ -559,26 +563,16 @@ class _TeamScreenState extends ConsumerState<TeamScreen>
                                     'appliedAt': FieldValue.serverTimestamp(),
                                   });
 
-                                  // Send notification to admins and unit_leads
-                                  final usersSnap = await ref
-                                      .read(firestoreProvider)
-                                      .collection('users')
-                                      .where('role', whereIn: [
-                                    'admin',
-                                    'unit_lead'
-                                  ]).get();
+                                  // Send notification to admins and unit_leads in a single batch
                                   final notifService =
                                       ref.read(notificationServiceProvider);
-                                  for (final userDoc in usersSnap.docs) {
-                                    await notifService.send(
-                                      recipientId: userDoc.id,
-                                      title: 'Yeni Takım Başvurusu',
-                                      body:
-                                          '${currentUser.displayName}, ${team.name} takımına başvurdu.',
-                                      type: 'team_application',
-                                      relatedId: team.id,
-                                    );
-                                  }
+                                  await notifService.notifyAdmins(
+                                    title: 'Yeni Takım Başvurusu',
+                                    body:
+                                        '${currentUser.displayName}, ${team.name} takımına başvurdu.',
+                                    type: 'team_application',
+                                    relatedId: team.id,
+                                  );
 
                                   if (ctx.mounted) Navigator.pop(ctx);
                                   if (context.mounted) {
@@ -761,20 +755,36 @@ class _ApplicationsTab extends ConsumerWidget {
                                         final teamId = app['teamId'] as String?;
                                         final uid =
                                             app['applicantUid'] as String?;
-                                        if (teamId != null && uid != null)
-                                          await ref
-                                              .read(firestoreProvider)
-                                              .collection('teams')
-                                              .doc(teamId)
-                                              .update({
-                                            'memberIds':
-                                                FieldValue.arrayUnion([uid])
-                                          });
-                                        await ref
-                                            .read(firestoreProvider)
-                                            .collection('teamApplications')
-                                            .doc(app['id'] as String)
-                                            .update({'status': 'approved'});
+                                        final firestore =
+                                            ref.read(firestoreProvider);
+                                        final batch = firestore.batch();
+                                        if (teamId != null && uid != null) {
+                                          batch.update(
+                                            firestore
+                                                .collection('teams')
+                                                .doc(teamId),
+                                            {
+                                              'memberIds':
+                                                  FieldValue.arrayUnion([uid])
+                                            },
+                                          );
+                                          batch.update(
+                                            firestore
+                                                .collection('users')
+                                                .doc(uid),
+                                            {
+                                              'teamIds':
+                                                  FieldValue.arrayUnion([teamId])
+                                            },
+                                          );
+                                        }
+                                        batch.update(
+                                          firestore
+                                              .collection('teamApplications')
+                                              .doc(app['id'] as String),
+                                          {'status': 'approved'},
+                                        );
+                                        await batch.commit();
                                         if (context.mounted)
                                           TopSnackBar.showSnackBar(
                                               context,

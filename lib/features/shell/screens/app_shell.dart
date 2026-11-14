@@ -13,6 +13,28 @@ class AppShell extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final currentUser = ref.watch(currentAppUserProvider).valueOrNull;
+    final allUsers = ref.watch(allUsersProvider).valueOrNull;
+
+    if (currentUser != null || (allUsers != null && allUsers.isNotEmpty)) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!context.mounted) return;
+        if (currentUser != null) {
+          SafeNetworkImage.prewarmUrl(context, currentUser.photoUrl,
+              targetWidth: 240);
+          SafeNetworkImage.prewarmUrl(context, currentUser.coverPhotoUrl,
+              targetWidth: 480);
+        }
+        if (allUsers != null) {
+          for (final u in allUsers) {
+            SafeNetworkImage.prewarmUrl(context, u.photoUrl, targetWidth: 240);
+            SafeNetworkImage.prewarmUrl(context, u.coverPhotoUrl,
+                targetWidth: 480);
+          }
+        }
+      });
+    }
+
     // NOTE: deliberately NOT responsive. The shell always uses the compact
     // layout (AppBar + AppDrawer + `_BottomNav`), no matter how wide the
     // viewport is. The old `width >= breakpointTablet` branch swapped the
@@ -125,6 +147,15 @@ class AppDrawer extends ConsumerWidget {
                 onTap: () {
                   Navigator.pop(context);
                   context.push('/report-bug');
+                },
+              ),
+            if (isLoggedIn)
+              _DrawerItem(
+                icon: Icons.warning_amber_rounded,
+                label: 'Arıza Bildir',
+                onTap: () {
+                  Navigator.pop(context);
+                  context.push('/report-fault');
                 },
               ),
             if (isLoggedIn)

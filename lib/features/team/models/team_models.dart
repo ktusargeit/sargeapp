@@ -57,7 +57,8 @@ class BugReport {
   final String submittedByName;
   final DateTime? createdAt;
   final String status; // 'open', 'investigating', 'done'
-  final String type; // 'bug' | 'suggestion'
+  final String type; // 'bug' | 'suggestion' | 'fault_normal' | 'fault_danger'
+  final String? location;
   final String? imageUrl;
   final List<Map<String, dynamic>> reviewedBy; // [{uid, name, startedAt}]
   final String? resolvedBy; // uid of admin who resolved
@@ -75,6 +76,7 @@ class BugReport {
     this.createdAt,
     this.status = 'open',
     this.type = 'bug',
+    this.location,
     this.imageUrl,
     this.reviewedBy = const [],
     this.resolvedBy,
@@ -85,15 +87,18 @@ class BugReport {
 
   bool get isResolved => status == 'done';
   bool get isSuggestion => type == 'suggestion';
+  bool get isWorkshopFault =>
+      type == 'fault_normal' || type == 'fault_danger';
+  bool get isDangerFault => type == 'fault_danger';
 
   String get statusLabel {
     switch (status) {
       case 'investigating':
-        return 'İnceleniyor';
+        return isWorkshopFault ? 'Onarımda' : 'İnceleniyor';
       case 'done':
-        return 'Çözüldü';
+        return isWorkshopFault ? 'Giderildi' : 'Çözüldü';
       default:
-        return 'Yeni';
+        return isWorkshopFault ? 'Aktif Arıza' : 'Yeni';
     }
   }
 
@@ -127,6 +132,7 @@ class BugReport {
       createdAt: (data['createdAt'] as Timestamp?)?.toDate(),
       status: data['status'] as String? ?? 'open',
       type: data['type'] as String? ?? 'bug',
+      location: data['location'] as String?,
       imageUrl: data['imageUrl'] as String?,
       reviewedBy: (data['reviewedBy'] as List?)
               ?.map((e) => Map<String, dynamic>.from(e as Map))
@@ -204,6 +210,28 @@ class ClubTeam {
 
   bool get isArchived => status == 'archived';
 
+  ClubTeam withValidatedMembers(Set<String> validUids) {
+    final cleanedMembers =
+        memberIds.where((id) => validUids.contains(id)).toSet().toList();
+    if (cleanedMembers.length == memberIds.length) return this;
+    return ClubTeam(
+      id: id,
+      name: name,
+      description: description,
+      photoUrl: photoUrl,
+      status: status,
+      period: period,
+      story: story,
+      photos: photos,
+      memberIds: cleanedMembers,
+      pastMemberIds: pastMemberIds,
+      pastMemberNames: pastMemberNames,
+      createdAt: createdAt,
+      createdBy: createdBy,
+      leadUid: leadUid,
+    );
+  }
+
   factory ClubTeam.fromDoc(DocumentSnapshot<Map<String, dynamic>> doc) {
     final data = doc.data() ?? {};
     final legacyActive = data['isActive'] as bool?;
@@ -219,9 +247,12 @@ class ClubTeam {
       story: data['story'] as String?,
       photos: (data['photos'] as List?)?.map((e) => e.toString()).toList() ??
           const [],
-      memberIds:
-          (data['memberIds'] as List?)?.map((e) => e.toString()).toList() ??
-              const [],
+      memberIds: (data['memberIds'] as List?)
+              ?.map((e) => e.toString())
+              .where((e) => e.isNotEmpty)
+              .toSet()
+              .toList() ??
+          const [],
       pastMemberIds:
           (data['pastMemberIds'] as List?)?.map((e) => e.toString()).toList() ??
               const [],
@@ -281,6 +312,21 @@ class TeamUnit {
 
   bool get hasLead => unitLeadUid != null && unitLeadUid!.isNotEmpty;
 
+  TeamUnit withValidatedMembers(Set<String> validUids) {
+    final cleanedMembers =
+        memberUids.where((id) => validUids.contains(id)).toSet().toList();
+    if (cleanedMembers.length == memberUids.length) return this;
+    return TeamUnit(
+      id: id,
+      teamId: teamId,
+      name: name,
+      description: description,
+      memberUids: cleanedMembers,
+      unitLeadUid: unitLeadUid,
+      createdAt: createdAt,
+    );
+  }
+
   factory TeamUnit.fromDoc(DocumentSnapshot<Map<String, dynamic>> doc) {
     final data = doc.data() ?? {};
     return TeamUnit(
@@ -288,9 +334,12 @@ class TeamUnit {
       teamId: data['teamId'] as String? ?? '',
       name: data['name'] as String? ?? '',
       description: data['description'] as String?,
-      memberUids:
-          (data['memberUids'] as List?)?.map((e) => e.toString()).toList() ??
-              const [],
+      memberUids: (data['memberUids'] as List?)
+              ?.map((e) => e.toString())
+              .where((e) => e.isNotEmpty)
+              .toSet()
+              .toList() ??
+          const [],
       unitLeadUid: data['unitLeadUid'] as String?,
       createdAt: (data['createdAt'] as Timestamp?)?.toDate(),
     );

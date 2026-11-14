@@ -237,7 +237,123 @@ class NotificationService {
       body: body,
       type: type,
       relatedId: relatedId,
+      collapseId: '$type:$relatedId',
     ));
+  }
+
+  /// Grouped batch notification for multiple recipients in a conversation thread.
+  /// Sends a single OneSignal request for all recipients at once.
+  Future<void> sendThreadedBatch({
+    required Iterable<String> recipientIds,
+    required String title,
+    required String body,
+    required String type,
+    required String relatedId,
+    String? senderUid,
+    String? senderName,
+  }) async {
+    final uid = senderUid ?? FirebaseAuth.instance.currentUser?.uid;
+    if (uid == null) return;
+    final targets =
+        recipientIds.where((id) => id.isNotEmpty && id != uid).toSet().toList();
+    if (targets.isEmpty) return;
+
+    unawaited(OneSignalService.sendPush(
+      recipientUids: targets,
+      title: title,
+      body: body,
+      type: type,
+      relatedId: relatedId,
+      collapseId: '$type:$relatedId',
+    ));
+
+    final name = senderName ?? FirebaseAuth.instance.currentUser?.displayName;
+    final now = FieldValue.serverTimestamp();
+
+    for (var i = 0; i < targets.length; i += 450) {
+      final end = (i + 450 > targets.length) ? targets.length : i + 450;
+      final batch = _firestore.batch();
+      for (final recipientId in targets.sublist(i, end)) {
+        final docId = notificationDocIdFor(recipientId, type, relatedId);
+        final docRef = _firestore.collection('notifications').doc(docId);
+        batch.set(
+          docRef,
+          {
+            'recipientId': recipientId,
+            'senderUid': uid,
+            'senderName': name,
+            'title': title,
+            'body': body,
+            'type': type,
+            'relatedId': relatedId,
+            'count': FieldValue.increment(1),
+            'isRead': false,
+            'updatedAt': now,
+          },
+          SetOptions(merge: true),
+        );
+      }
+      await batch.commit();
+    }
+  }
+
+  /// Sends a notification to multiple users at once using Firestore WriteBatch
+  /// and a SINGLE OneSignal API request so all devices receive the push
+  /// simultaneously without sequential HTTP delays.
+  Future<void> sendBatch({
+    required Iterable<String> recipientIds,
+    required String title,
+    required String body,
+    String? type,
+    String? relatedId,
+    String? senderUid,
+    String? senderName,
+    bool broadcastPush = false,
+  }) async {
+    final targets = recipientIds.where((id) => id.isNotEmpty).toSet().toList();
+    if (targets.isEmpty && !broadcastPush) return;
+
+    // Trigger OneSignal push immediately in parallel with Firestore writes.
+    if (broadcastPush) {
+      unawaited(OneSignalService.sendBroadcastPush(
+        title: title,
+        body: body,
+        type: type,
+        relatedId: relatedId,
+      ));
+    } else {
+      unawaited(OneSignalService.sendPush(
+        recipientUids: targets,
+        title: title,
+        body: body,
+        type: type,
+        relatedId: relatedId,
+      ));
+    }
+
+    final uid = senderUid ?? FirebaseAuth.instance.currentUser?.uid;
+    final name = senderName ?? FirebaseAuth.instance.currentUser?.displayName;
+    final now = FieldValue.serverTimestamp();
+
+    for (var i = 0; i < targets.length; i += 450) {
+      final end = (i + 450 > targets.length) ? targets.length : i + 450;
+      final batch = _firestore.batch();
+      for (final recipientId in targets.sublist(i, end)) {
+        final docRef = _firestore.collection('notifications').doc();
+        batch.set(docRef, {
+          'recipientId': recipientId,
+          'title': title,
+          'body': body,
+          'type': type,
+          'relatedId': relatedId,
+          'senderUid': uid,
+          'senderName': name,
+          'isRead': false,
+          'createdAt': now,
+        });
+      }
+      await batch.commit();
+    }
   }
 
   /// Marks a notification as read and resets its thread counter.
@@ -341,17 +457,15 @@ class NotificationService {
     final snap = await _firestore
         .collection('users')
         .where('role', whereIn: ['admin', 'unit_lead']).get();
-    for (final doc in snap.docs) {
-      await send(
-        recipientId: doc.id,
-        title: title,
-        body: body,
-        type: type,
-        relatedId: relatedId,
-        senderUid: uid,
-        senderName: senderName,
-      );
-    }
+    await sendBatch(
+      recipientIds: snap.docs.map((d) => d.id),
+      title: title,
+      body: body,
+      type: type,
+      relatedId: relatedId,
+      senderUid: uid,
+      senderName: senderName,
+    );
   }
 
   /// Grouped variant of [notifyAdmins]: each admin/unit-lead receives a single
@@ -368,17 +482,15 @@ class NotificationService {
     final snap = await _firestore
         .collection('users')
         .where('role', whereIn: ['admin', 'unit_lead']).get();
-    for (final doc in snap.docs) {
-      await sendThreaded(
-        recipientId: doc.id,
-        title: title,
-        body: body,
-        type: type,
-        relatedId: relatedId,
-        senderUid: uid,
-        senderName: senderName,
-      );
-    }
+    await sendThreadedBatch(
+      recipientIds: snap.docs.map((d) => d.id),
+      title: title,
+      body: body,
+      type: type,
+      relatedId: relatedId,
+      senderUid: uid,
+      senderName: senderName,
+    );
   }
 }
 

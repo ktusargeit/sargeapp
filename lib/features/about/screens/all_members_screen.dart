@@ -161,7 +161,7 @@ class _AllMembersScreenState extends ConsumerState<AllMembersScreen> {
                   itemCount: filtered.length,
                   itemBuilder: (_, i) {
                     final user = filtered[i];
-                    return _MemberCard(user: user);
+                    return _MemberCard(key: ValueKey(user.uid), user: user);
                   },
                 ),
               ),
@@ -180,7 +180,7 @@ class _AllMembersScreenState extends ConsumerState<AllMembersScreen> {
 
 class _MemberCard extends ConsumerWidget {
   final AppUser user;
-  const _MemberCard({required this.user});
+  const _MemberCard({super.key, required this.user});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {

@@ -26,6 +26,11 @@ class OneSignalService {
       OneSignal.initialize(appId);
       await OneSignal.Notifications.requestPermission(true);
 
+      // Display notifications immediately even when the app is in the foreground.
+      OneSignal.Notifications.addForegroundWillDisplayListener((event) {
+        event.notification.display();
+      });
+
       OneSignal.Notifications.addClickListener((event) {
         final data = event.notification.additionalData;
         if (data != null && onNotificationTap != null) {
@@ -34,6 +39,11 @@ class OneSignalService {
           onNotificationTap!(type, relatedId);
         }
       });
+
+      final initialUser = FirebaseAuth.instance.currentUser;
+      if (initialUser != null) {
+        OneSignal.login(initialUser.uid);
+      }
 
       // Bind OneSignal user ID to Firebase Auth UID
       FirebaseAuth.instance.authStateChanges().listen((user) {
@@ -51,14 +61,19 @@ class OneSignalService {
   }
 
   /// Sends a push notification to specific users by their Firebase UIDs.
+  ///
+  /// Uses high priority (`priority: 10`) so devices wake up and display the
+  /// notification immediately even when the app is completely closed.
   static Future<void> sendPush({
     required List<String> recipientUids,
     required String title,
     required String body,
     String? type,
     String? relatedId,
+    String? collapseId,
   }) async {
-    final validUids = recipientUids.where((u) => u.isNotEmpty).toList();
+    final validUids =
+        recipientUids.where((u) => u.isNotEmpty).toSet().toList();
     if (validUids.isEmpty) return;
 
     try {
@@ -77,24 +92,30 @@ class OneSignalService {
           },
           'headings': {'en': title, 'tr': title},
           'contents': {'en': body, 'tr': body},
+          'priority': 10,
+          'ttl': 259200,
+          if (collapseId != null && collapseId.isNotEmpty)
+            'collapse_id': collapseId,
           'data': {
             if (type != null) 'type': type,
             if (relatedId != null) 'relatedId': relatedId,
           },
         }),
       );
-      debugPrint('[OneSignal] sendPush status: ${res.statusCode}');
+      debugPrint(
+          '[OneSignal] sendPush (${validUids.length} targets) status: ${res.statusCode}');
     } catch (e) {
       debugPrint('[OneSignal] sendPush error: $e');
     }
   }
 
-  /// Sends a broadcast push notification to ALL subscribed users (e.g. for general announcements).
+  /// Sends a broadcast push notification to ALL subscribed users (e.g. for general announcements or hazard alerts).
   static Future<void> sendBroadcastPush({
     required String title,
     required String body,
     String? type,
     String? relatedId,
+    String? collapseId,
   }) async {
     try {
       final url = Uri.parse('https://api.onesignal.com/notifications');
@@ -110,6 +131,10 @@ class OneSignalService {
           'included_segments': ['Total Subscriptions'],
           'headings': {'en': title, 'tr': title},
           'contents': {'en': body, 'tr': body},
+          'priority': 10,
+          'ttl': 259200,
+          if (collapseId != null && collapseId.isNotEmpty)
+            'collapse_id': collapseId,
           'data': {
             if (type != null) 'type': type,
             if (relatedId != null) 'relatedId': relatedId,

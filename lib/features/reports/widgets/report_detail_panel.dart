@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'package:cached_network_image/cached_network_image.dart';
 import '../../../core/services/local_backend_service.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:sarge_depo_app/core/utils/snackbar_utils.dart';
@@ -13,6 +12,7 @@ import '../../../core/utils/image_utils.dart';
 import '../../../core/widgets/comment_tile.dart';
 import '../../../core/widgets/pending_message.dart';
 import '../../../core/widgets/platform_image.dart';
+import '../../../core/widgets/safe_network_image.dart';
 import '../../notifications/providers/notification_providers.dart';
 import '../../team/models/team_models.dart';
 import '../../../core/utils/safe_date.dart';
@@ -31,17 +31,10 @@ void showReportImageFullScreen(BuildContext context, String url) {
         body: Center(
           child: InteractiveViewer(
             maxScale: 5.0,
-            child: CachedNetworkImage(
-              imageUrl: url,
+            child: SafeNetworkImage(
+              url: url,
+              maxCacheWidth: 1080,
               fit: BoxFit.contain,
-              placeholder: (_, __) => const Center(
-                child: CircularProgressIndicator(color: Colors.white),
-              ),
-              errorWidget: (_, __, ___) => const Icon(
-                Icons.broken_image_outlined,
-                color: Colors.white,
-                size: 40,
-              ),
             ),
           ),
         ),
@@ -58,12 +51,21 @@ Color reportStatusColor(BugReport report) {
     case 'done':
       return AppColors.success;
     default:
+      if (report.isWorkshopFault && !report.isDangerFault) {
+        return AppColors.warning;
+      }
       return AppColors.error;
   }
 }
 
 IconData reportStatusIcon(BugReport report) {
   if (report.isSuggestion) return Icons.lightbulb_outline;
+  if (report.isWorkshopFault) {
+    if (report.status == 'done') return Icons.check_circle;
+    return report.isDangerFault
+        ? Icons.warning_amber_rounded
+        : Icons.build_circle_outlined;
+  }
   switch (report.status) {
     case 'investigating':
       return Icons.search;
@@ -436,6 +438,27 @@ class _ReportDetailViewState extends ConsumerState<ReportDetailView> {
                               ],
                             ],
                           ),
+                          if (report.location != null &&
+                              report.location!.isNotEmpty) ...[
+                            const SizedBox(height: 8),
+                            Row(
+                              children: [
+                                const Icon(Icons.place_outlined,
+                                    size: 15, color: AppColors.warning),
+                                const SizedBox(width: 4),
+                                Expanded(
+                                  child: Text(
+                                    'Konum: ${report.location}',
+                                    style: const TextStyle(
+                                      color: AppColors.warning,
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
                           if (report.message.isNotEmpty) ...[
                             const SizedBox(height: 10),
                             Container(
@@ -461,14 +484,12 @@ class _ReportDetailViewState extends ConsumerState<ReportDetailView> {
                                   context, report.imageUrl!),
                               child: ClipRRect(
                                 borderRadius: BorderRadius.circular(10),
-                                child: Image.network(
-                                  report.imageUrl!,
-                                  height: 160,
+                                child: SafeNetworkImage(
+                                  key: ValueKey('report_img_${report.id}'),
+                                  url: report.imageUrl,
+                                  height: 180,
                                   width: double.infinity,
                                   fit: BoxFit.cover,
-                                  cacheWidth: 800,
-                                  errorBuilder: (_, __, ___) =>
-                                      const SizedBox.shrink(),
                                 ),
                               ),
                             ),
@@ -519,7 +540,14 @@ class _ReportDetailViewState extends ConsumerState<ReportDetailView> {
                               ),
                             ],
                           ],
-                          if (widget.isAdmin) ...[
+                          if (widget.isAdmin ||
+                              (report.isWorkshopFault &&
+                                  (report.submittedBy == currentUid ||
+                                      (ref
+                                              .read(currentAppUserProvider)
+                                              .valueOrNull
+                                              ?.isBoardMember ??
+                                          false)))) ...[
                             const SizedBox(height: 12),
                             Divider(color: AppColors.border),
                             const SizedBox(height: 8),
@@ -539,7 +567,9 @@ class _ReportDetailViewState extends ConsumerState<ReportDetailView> {
                               children: [
                                 if (report.status != 'done')
                                   ReportStatusActionButton(
-                                    label: 'Çözüldü',
+                                    label: report.isWorkshopFault
+                                        ? 'Arıza Giderildi'
+                                        : 'Çözüldü',
                                     color: AppColors.success,
                                     icon: Icons.check_circle_outline,
                                     isFilled: true,
@@ -547,12 +577,24 @@ class _ReportDetailViewState extends ConsumerState<ReportDetailView> {
                                   ),
                                 if (report.status == 'open')
                                   ReportStatusActionButton(
-                                    label: 'İncele',
+                                    label: report.isWorkshopFault
+                                        ? 'Onarıma Alındı'
+                                        : 'İncele',
                                     color: AppColors.warning,
-                                    icon: Icons.search,
+                                    icon: report.isWorkshopFault
+                                        ? Icons.build_outlined
+                                        : Icons.search,
                                     isFilled: true,
                                     onTap: () =>
                                         _updateStatus(report, 'investigating'),
+                                  ),
+                                if (report.status == 'done')
+                                  ReportStatusActionButton(
+                                    label: 'Tekrar Aç',
+                                    color: AppColors.error,
+                                    icon: Icons.refresh,
+                                    isFilled: false,
+                                    onTap: () => _updateStatus(report, 'open'),
                                   ),
                               ],
                             ),

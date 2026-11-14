@@ -2,7 +2,7 @@ class AppConstants {
   AppConstants._();
 
   static const String appName = 'SARGE';
-  static const String appVersion = '6.0.3';
+  static const String appVersion = '6.0.4';
 
   // Inventory ID prefix
   static const String inventoryIdPrefix = 'SARGE-INV-';

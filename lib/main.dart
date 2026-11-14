@@ -1,7 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
-import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
@@ -14,7 +13,6 @@ import 'package:intl/intl.dart';
 import 'core/providers/theme_provider.dart';
 import 'core/routing/app_router.dart';
 import 'core/routing/notification_router.dart';
-import 'core/services/fcm_service.dart';
 import 'core/services/local_backend_service.dart';
 import 'core/services/onesignal_service.dart';
 import 'core/theme/app_theme.dart';
@@ -62,6 +60,13 @@ Future<void> _initDateFormatting() async {
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+
+  // Bound the in-memory decoded image cache so iOS Safari Web (which has a
+  // strict ~256MB WebGL/Canvas memory cap) never runs out of texture memory and
+  // renders black boxes.
+  PaintingBinding.instance.imageCache.maximumSize = kIsWeb ? 60 : 120;
+  PaintingBinding.instance.imageCache.maximumSizeBytes =
+      (kIsWeb ? 40 : 80) << 20;
 
   try {
     await dotenv.load(fileName: ".env");
@@ -116,34 +121,26 @@ void main() async {
     debugPrint('Firestore settings failed (non-fatal): $e\n$st');
   }
 
-  // --- Notifications (non-fatal, native only) ---
+  // --- Scheduled weekly jobs watcher (all platforms) ---
+  NotificationWatcher(localNotifications).start();
+
+  // --- Notifications & OneSignal Push (non-fatal, native only) ---
   if (!kIsWeb) {
     try {
       await _initNotifications();
     } catch (e, st) {
       debugPrint('Notification init failed (non-fatal): $e\n$st');
     }
-  }
-
-  // --- FCM token lifecycle (non-fatal, native only) ---
-  if (!kIsWeb) {
-    try {
-      FcmService(FirebaseMessaging.instance, FirebaseFirestore.instance).init();
-    } catch (e, st) {
-      debugPrint('FCM init failed (non-fatal): $e\n$st');
-    }
 
     try {
-      await OneSignalService.init(onNotificationOpened: _navigateForNotification);
+      await OneSignalService.init(
+          onNotificationOpened: _navigateForNotification);
     } catch (e, st) {
       debugPrint('OneSignal init failed (non-fatal): $e\n$st');
     }
   }
 
   // --- Launch App ---
-  if (!kIsWeb) {
-    FirebaseMessaging.onBackgroundMessage(firebaseMessagingBackgroundHandler);
-  }
   runApp(const ProviderScope(child: SargeDepoApp()));
 }
 
@@ -205,37 +202,6 @@ Future<void> _initNotifications() async {
           AndroidFlutterLocalNotificationsPlugin>();
   await androidImplementation?.createNotificationChannel(channel);
   await androidImplementation?.requestNotificationsPermission();
-
-  // Replaces the former Cloud Functions (push + weekly jobs) — runs in-app.
-  NotificationWatcher(localNotifications).start();
-
-  final messaging = FirebaseMessaging.instance;
-
-  final permission = await messaging.requestPermission(
-    alert: true,
-    badge: true,
-    sound: true,
-    provisional: true,
-  );
-  debugPrint('FCM permission: ${permission.authorizationStatus}');
-
-  FirebaseMessaging.onMessage.listen((message) {
-    _showLocalNotification(message);
-  });
-
-  FirebaseMessaging.onMessageOpenedApp.listen(_handleTappedNotification);
-}
-
-/// Same as [FirebaseMessaging.onMessageOpenedApp] but also handles the case
-/// where the app was launched from a terminated state via a notification tap.
-@pragma('vm:entry-point')
-Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
-  await Firebase.initializeApp();
-  // No UI action is taken in background; the OS already shows the notification.
-}
-
-void _handleTappedNotification(RemoteMessage message) {
-  _navigateForNotification(message.data['type'], targetIdOfMap(message.data));
 }
 
 void _handleLocalNotificationTap(NotificationResponse response) {
@@ -263,23 +229,6 @@ void _navigateForNotification(String? type, String? targetId) {
     pendingNotificationTargetId =
         targetId != null && targetId.isNotEmpty ? targetId : null;
   }
-}
-
-void _showLocalNotification(RemoteMessage message) {
-  const androidDetails = AndroidNotificationDetails(
-    'announcements',
-    'Duyurular',
-    channelDescription: 'Yeni duyuru ve görev bildirimleri',
-    importance: Importance.high,
-    priority: Priority.high,
-  );
-  const details = NotificationDetails(android: androidDetails);
-  localNotifications.show(
-    DateTime.now().millisecondsSinceEpoch ~/ 1000,
-    message.notification?.title ?? 'SARGE',
-    message.notification?.body ?? '',
-    details,
-  );
 }
 
 class SargeDepoApp extends ConsumerWidget {

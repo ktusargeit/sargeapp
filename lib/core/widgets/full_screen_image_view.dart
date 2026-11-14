@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart';
-import 'package:cached_network_image/cached_network_image.dart';
 import 'platform_image.dart';
+import 'safe_network_image.dart';
 
 /// Opens a full-screen zoomable image viewer. Supports web (bytes) and
 /// native (File). Tapping also supports a list of images with swiping.
@@ -85,13 +85,14 @@ class _NetworkImageViewerState extends State<_NetworkImageViewer> {
           maxScale: 5.0,
           minScale: 1.0,
           child: Center(
-            child: CachedNetworkImage(
-              imageUrl: widget.urls[i],
+            child: SafeNetworkImage(
+              url: widget.urls[i],
+              maxCacheWidth: 1080,
               fit: BoxFit.contain,
-              placeholder: (_, __) => const Center(
+              placeholder: const Center(
                 child: CircularProgressIndicator(color: Colors.white),
               ),
-              errorWidget: (_, __, ___) => const Icon(
+              errorWidget: const Icon(
                 Icons.image_not_supported_outlined,
                 color: Colors.white,
                 size: 40,

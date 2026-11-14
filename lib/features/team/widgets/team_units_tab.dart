@@ -16,49 +16,53 @@ class TeamUnitsTab extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final unitsAsync = ref.watch(teamUnitsListProvider(team.id));
 
-    return Column(
-      children: [
-        if (canManage)
-          Padding(
-            padding: const EdgeInsets.all(12),
-            child: SizedBox(
-              width: double.infinity,
-              child: OutlinedButton.icon(
-                onPressed: () => _createUnit(context, ref),
-                icon: const Icon(Icons.add, size: 18),
-                label: const Text('Yeni Birim'),
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: AppColors.teamAccent,
-                  side: BorderSide(
-                      color: AppColors.teamAccent.withValues(alpha: 0.5)),
+    return unitsAsync.when(
+      data: (units) {
+        return ListView(
+          padding: const EdgeInsets.all(12),
+          children: [
+            if (canManage)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: SizedBox(
+                  width: double.infinity,
+                  child: OutlinedButton.icon(
+                    onPressed: () => _createUnit(context, ref),
+                    icon: const Icon(Icons.add, size: 18),
+                    label: const Text('Yeni Birim'),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: AppColors.teamAccent,
+                      side: BorderSide(
+                          color: AppColors.teamAccent.withValues(alpha: 0.5)),
+                    ),
+                  ),
                 ),
               ),
-            ),
-          ),
-        Expanded(
-          child: unitsAsync.when(
-            data: (units) {
-              if (units.isEmpty) {
-                return Center(
+            if (units.isEmpty)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 48),
+                child: Center(
                   child: Text('Bu takımda henüz birim yok.',
                       style: TextStyle(color: AppColors.textSecondary)),
-                );
-              }
-              return ListView.builder(
-                padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
-                itemCount: units.length,
-                itemBuilder: (_, i) => TeamUnitCard(
-                    team: team, unit: units[i], canManage: canManage),
-              );
-            },
-            loading: () => const Center(
-                child: CircularProgressIndicator(color: AppColors.teamAccent)),
-            error: (e, _) => Center(
-                child: Text('Hata: $e',
-                    style: const TextStyle(color: AppColors.error))),
-          ),
-        ),
-      ],
+                ),
+              )
+            else
+              ...units.map(
+                (unit) => TeamUnitCard(
+                  key: ValueKey('team_unit_${unit.id}'),
+                  team: team,
+                  unit: unit,
+                  canManage: canManage,
+                ),
+              ),
+          ],
+        );
+      },
+      loading: () => const Center(
+          child: CircularProgressIndicator(color: AppColors.teamAccent)),
+      error: (e, _) => Center(
+          child: Text('Hata: $e',
+              style: const TextStyle(color: AppColors.error))),
     );
   }
 

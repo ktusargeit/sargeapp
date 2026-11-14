@@ -29,6 +29,10 @@ class SafeDate {
   static String dayMonth(DateTime date) =>
       _format('d MMMM', date, fallback: 'd MMM');
 
+  /// `d MMMM yyyy` in Turkish, e.g. "27 Eylül 2026".
+  static String dayMonthYear(DateTime date) =>
+      _format('d MMMM yyyy', date, fallback: 'dd/MM/yyyy');
+
   /// `dd MMM yyyy` in Turkish, e.g. "27 Eyl 2026".
   static String dayShortMonthYear(DateTime date) =>
       _format('dd MMM yyyy', date, fallback: 'dd/MM/yyyy');

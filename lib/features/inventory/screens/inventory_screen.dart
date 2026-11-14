@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/constants/app_constants.dart';
+import '../../../core/widgets/safe_network_image.dart';
 import '../../team/models/team_models.dart';
 import '../../team/providers/team_providers.dart';
 import '../models/depo_models.dart';
@@ -207,7 +208,10 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
               itemCount: filtered.length,
               itemBuilder: (_, i) {
                 final item = filtered[i];
-                return _ItemCard(item: item);
+                return _ItemCard(
+                  key: ValueKey(item.id),
+                  item: item,
+                );
               },
             ),
           );
@@ -407,11 +411,13 @@ class _ProductImage extends StatelessWidget {
       );
     }
 
-    return Image.network(
-      urls.first,
+    return SafeNetworkImage(
+      key: ValueKey('inv_img_${item.id}_${urls.first}'),
+      url: urls.first,
+      width: 160,
+      height: 160,
       fit: BoxFit.cover,
-      width: double.infinity,
-      errorBuilder: (_, __, ___) => Container(
+      errorWidget: Container(
         color: AppColors.surface2,
         child: Center(
           child: Icon(Icons.image_not_supported_outlined,
@@ -424,7 +430,7 @@ class _ProductImage extends StatelessWidget {
 
 class _ItemCard extends StatelessWidget {
   final DepoItem item;
-  const _ItemCard({required this.item});
+  const _ItemCard({super.key, required this.item});
 
   @override
   Widget build(BuildContext context) {

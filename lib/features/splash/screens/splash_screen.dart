@@ -10,7 +10,6 @@ import '../../../core/constants/app_constants.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/providers/auth_providers.dart';
 import '../../../core/routing/notification_router.dart';
-import '../../../core/services/local_cache_service.dart';
 
 class SplashScreen extends ConsumerStatefulWidget {
   const SplashScreen({super.key});
@@ -94,9 +93,6 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
         debugPrint('Native notification permission request error: $e');
       }
     }
-
-    // Also persist cache approval so disk persistence stays unconditionally active
-    await LocalCacheService.setStoragePermission(true);
 
     if (!mounted) return;
 

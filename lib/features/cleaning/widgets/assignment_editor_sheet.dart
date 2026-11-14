@@ -1,9 +1,9 @@
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/models/app_user.dart';
 import '../../../core/providers/auth_providers.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../../core/widgets/safe_network_image.dart';
 import '../../team/models/team_models.dart';
 import '../../team/providers/team_providers.dart';
 import '../models/cleaning_models.dart';
@@ -385,18 +385,11 @@ class _UserList extends StatelessWidget {
                   : (v) => onToggle(u),
               title: Text(displayName,
                   style: TextStyle(color: AppColors.textPrimary)),
-              secondary: CircleAvatar(
+              secondary: SafeAvatar(
+                key: ValueKey('assign_ed_${u.uid}_${photoUrl ?? ''}'),
+                url: photoUrl,
                 radius: 16,
                 backgroundColor: AppColors.surface2,
-                backgroundImage: photoUrl != null && photoUrl.isNotEmpty
-                    ? CachedNetworkImageProvider(photoUrl)
-                    : null,
-                onBackgroundImageError:
-                    photoUrl?.isNotEmpty == true ? (_, __) {} : null,
-                child: photoUrl == null || photoUrl.isEmpty
-                    ? Icon(Icons.person_outline,
-                        size: 16, color: AppColors.textSecondary)
-                    : null,
               ),
               controlAffinity: ListTileControlAffinity.leading,
               contentPadding: EdgeInsets.zero,

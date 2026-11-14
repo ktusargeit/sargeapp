@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/models/app_user.dart';
 import '../../../core/providers/auth_providers.dart';
+import '../../../core/services/local_backend_service.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/utils/operation_feedback.dart';
 
@@ -160,9 +161,9 @@ class _PendingApprovalCard extends ConsumerWidget {
       successMessage: '${user.displayName} adlı kayıt reddedildi.',
       operation: () async {
         // Mark it rejected first so the user stays blocked even if the document
-        // delete fails afterwards, then remove the profile document.
+        // delete fails afterwards, then remove all references + profile document.
         await ref.read(authControllerProvider).rejectUser(user.uid);
-        await ref.read(authControllerProvider).deleteUserDocument(user.uid);
+        await LocalBackend.cleanupUserData(user.uid);
       },
     );
   }

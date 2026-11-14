@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/utils/image_utils.dart';
+import '../../../core/widgets/safe_network_image.dart';
 import '../models/club_info_models.dart';
 import '../providers/club_info_providers.dart';
 
@@ -102,17 +103,21 @@ class _ClubStoryEditSheetState extends ConsumerState<ClubStoryEditSheet> {
         final id = const Uuid().v4();
         
         Uint8List? imageBytes;
-        if (kIsWeb && photo.bytes != null) {
+        final compressed = await photo.compressedUploadBytes();
+        if (compressed.isNotEmpty) {
+          imageBytes = compressed;
+        } else if (photo.bytes != null) {
           imageBytes = photo.bytes;
         } else if (photo.dartFile != null) {
           imageBytes = await photo.dartFile!.readAsBytes();
         }
 
-        if (imageBytes != null) {
+        if (imageBytes != null && imageBytes.isNotEmpty) {
           final url = await ImgbbService.uploadImage(imageBytes, fileName: '$id.jpg');
-          if (url != null) {
-            uploadedUrls.add(url);
+          if (url == null || url.isEmpty) {
+            throw Exception('Fotoğraf sunucuya yüklenemedi.');
           }
+          uploadedUrls.add(url);
         }
       }
 
@@ -251,12 +256,12 @@ class _ClubStoryEditSheetState extends ConsumerState<ClubStoryEditSheet> {
                             children: [
                               ClipRRect(
                                 borderRadius: BorderRadius.circular(8),
-                                child: Image.network(
-                                  url,
+                                child: SafeNetworkImage(
+                                  url: url,
                                   width: 72,
                                   height: 72,
                                   fit: BoxFit.cover,
-                                  errorBuilder: (_, __, ___) => Container(
+                                  errorWidget: Container(
                                     width: 72,
                                     height: 72,
                                     color: AppColors.surface2,

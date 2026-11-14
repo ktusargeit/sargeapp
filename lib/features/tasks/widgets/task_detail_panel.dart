@@ -12,6 +12,7 @@ import '../../../core/widgets/comment_tile.dart';
 import '../../../core/widgets/full_screen_image_view.dart';
 import '../../../core/widgets/pending_message.dart';
 import '../../../core/widgets/platform_image.dart';
+import '../../../core/widgets/safe_network_image.dart';
 import '../../notifications/providers/notification_providers.dart';
 import '../../team/providers/team_providers.dart';
 import '../models/task_models.dart';
@@ -373,13 +374,12 @@ class _TaskDetailSheetState extends ConsumerState<TaskDetailSheet> {
                               openNetworkImageViewer(context, task.imageUrl!),
                           child: ClipRRect(
                             borderRadius: BorderRadius.circular(10),
-                            child: Image.network(
-                              task.imageUrl!,
+                            child: SafeNetworkImage(
+                              url: task.imageUrl!,
                               height: 140,
                               width: double.infinity,
                               fit: BoxFit.cover,
-                              errorBuilder: (_, __, ___) =>
-                                  const SizedBox.shrink(),
+                              errorWidget: const SizedBox.shrink(),
                             ),
                           ),
                         ),

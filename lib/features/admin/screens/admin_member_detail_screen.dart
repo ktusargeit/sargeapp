@@ -3,6 +3,7 @@ import 'package:sarge_depo_app/core/utils/snackbar_utils.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/models/app_user.dart';
 import '../../../core/providers/auth_providers.dart';
+import '../../../core/services/local_backend_service.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/utils/operation_feedback.dart';
 import '../admin_permissions.dart';
@@ -42,7 +43,13 @@ class _AdminMemberDetailScreenState
   Widget build(BuildContext context) {
     final caps = ref.watch(adminCapabilitiesProvider);
     final profileAsync = ref.watch(userProfileProvider(widget.userId));
-    final user = profileAsync.valueOrNull ?? widget.initialUser;
+    final cachedFromAllUsers = ref
+        .watch(allUsersProvider)
+        .valueOrNull
+        ?.where((u) => u.uid == widget.userId)
+        .firstOrNull;
+    final user =
+        profileAsync.valueOrNull ?? widget.initialUser ?? cachedFromAllUsers;
 
     return Scaffold(
       backgroundColor: AppColors.background,
@@ -50,24 +57,26 @@ class _AdminMemberDetailScreenState
         title: Text(user?.displayName ?? 'Üye Yönetimi'),
         backgroundColor: AppColors.surface,
       ),
-      body: profileAsync.when(
-        data: (u) {
-          if (u == null) {
-            return Center(
-              child: Text(
-                'Kullanıcı bulunamadı.',
-                style: TextStyle(color: AppColors.textSecondary),
+      body: user != null
+          ? _buildBody(context, user, caps)
+          : profileAsync.when(
+              data: (u) {
+                if (u == null) {
+                  return Center(
+                    child: Text(
+                      'Kullanıcı bulunamadı.',
+                      style: TextStyle(color: AppColors.textSecondary),
+                    ),
+                  );
+                }
+                return _buildBody(context, u, caps);
+              },
+              loading: () => const Center(child: CircularProgressIndicator()),
+              error: (e, _) => Center(
+                child: Text('Hata: $e',
+                    style: const TextStyle(color: AppColors.error)),
               ),
-            );
-          }
-          return _buildBody(context, u, caps);
-        },
-        loading: () => const Center(child: CircularProgressIndicator()),
-        error: (e, _) => Center(
-          child:
-              Text('Hata: $e', style: const TextStyle(color: AppColors.error)),
-        ),
-      ),
+            ),
     );
   }
 
@@ -264,11 +273,7 @@ class _AdminMemberDetailScreenState
     final ok = await runDeleteWithFeedback(
       context: context,
       successMessage: '${user.displayName} hesabı başarıyla silindi.',
-      operation: () => ref
-          .read(firestoreProvider)
-          .collection('users')
-          .doc(user.uid)
-          .delete(),
+      operation: () => LocalBackend.cleanupUserData(user.uid),
     );
     if (ok && mounted) {
       Navigator.pop(context);

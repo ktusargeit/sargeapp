@@ -248,15 +248,17 @@ class DepoRepository {
       {File? file, Uint8List? bytes}) async {
     String? imageUrl = location.imageUrl;
     if ((file != null || bytes != null) && location.id.isNotEmpty) {
-      Uint8List? imageBytes = bytes;
+      final compressed = await _compressedBytes(file: file, bytes: bytes);
+      Uint8List? imageBytes = compressed.isNotEmpty ? compressed : bytes;
       if (imageBytes == null && file != null) {
         imageBytes = await file.readAsBytes();
       }
-      if (imageBytes != null) {
+      if (imageBytes != null && imageBytes.isNotEmpty) {
         final url = await ImgbbService.uploadImage(imageBytes, fileName: '${location.id}.jpg');
-        if (url != null) {
-          imageUrl = url;
+        if (url == null || url.isEmpty) {
+          throw Exception('Lokasyon fotoğrafı sunucuya yüklenemedi.');
         }
+        imageUrl = url;
       }
     }
     await _firestore.collection('depo_lokasyonlar').add({

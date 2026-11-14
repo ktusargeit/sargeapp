@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:sarge_depo_app/core/utils/snackbar_utils.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -6,11 +7,13 @@ import 'package:go_router/go_router.dart';
 import '../../../core/permissions/permission_system.dart';
 import '../../../core/providers/auth_providers.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../../core/utils/image_utils.dart';
+import '../../../core/widgets/platform_image.dart';
 import '../../../core/widgets/safe_network_image.dart';
 import '../models/store_models.dart';
 import '../providers/store_providers.dart';
 
-/// Sipariş formu — IBAN bilgisi gösterilir, dekont PDF'i yüklenir.
+/// Sipariş formu — IBAN bilgisi gösterilir, dekont görseli yüklenir.
 class StoreOrderFormScreen extends ConsumerStatefulWidget {
   final String productId;
   const StoreOrderFormScreen({super.key, required this.productId});
@@ -22,7 +25,7 @@ class StoreOrderFormScreen extends ConsumerStatefulWidget {
 
 class _StoreOrderFormScreenState extends ConsumerState<StoreOrderFormScreen> {
   final _noteCtrl = TextEditingController();
-  PickedPdf? _receiptPdf;
+  PickedImage? _receiptImage;
   bool _loading = false;
   String? _errorText;
 
@@ -34,22 +37,27 @@ class _StoreOrderFormScreenState extends ConsumerState<StoreOrderFormScreen> {
 
   Future<void> _pickReceipt() async {
     try {
-      final pdf = await pickReceiptPdf();
-      if (pdf != null) {
+      final img = await PickedImage.pick(
+        ImageSource.gallery,
+        context: context,
+      );
+      if (img != null && mounted) {
         setState(() {
-          _receiptPdf = pdf;
+          _receiptImage = img;
           _errorText = null;
         });
       }
     } catch (e) {
-      setState(() => _errorText = e.toString());
+      if (mounted) {
+        setState(() => _errorText = e.toString());
+      }
     }
   }
 
   Future<void> _submit(StoreProduct product, StoreSettings settings) async {
     setState(() => _errorText = null);
-    if (_receiptPdf == null && settings.ibans.isNotEmpty) {
-      setState(() => _errorText = 'Lütfen dekont PDF\'inizi yükleyin.');
+    if (_receiptImage == null && settings.ibans.isNotEmpty) {
+      setState(() => _errorText = 'Lütfen dekont görselinizi yükleyin.');
       return;
     }
 
@@ -63,7 +71,7 @@ class _StoreOrderFormScreenState extends ConsumerState<StoreOrderFormScreen> {
             productName: product.name,
             price: product.price,
             note: _noteCtrl.text.trim(),
-            receiptPdf: _receiptPdf,
+            receiptImage: _receiptImage,
             userId: user.uid,
             userName: user.displayName ?? 'Kullanıcı',
           );
@@ -80,7 +88,7 @@ class _StoreOrderFormScreenState extends ConsumerState<StoreOrderFormScreen> {
         TopSnackBar.showSnackBar(
             context,
             SnackBar(
-                content: Text(_receiptPdf != null
+                content: Text(_receiptImage != null
                     ? 'Siparişiniz alındı. Dekontunuz admin tarafından kontrol edilecek.'
                     : 'Siparişiniz alındı. Ödemenizi elden teslim edebilir veya yetkili ile iletişime geçebilirsiniz.'),
                 backgroundColor: AppColors.success));
@@ -260,8 +268,11 @@ class _StoreOrderFormScreenState extends ConsumerState<StoreOrderFormScreen> {
         ),
         const SizedBox(height: 16),
 
-        // Receipt upload
-        Text(settings.ibans.isEmpty ? 'Dekont (PDF) (Opsiyonel)' : 'Dekont (PDF) *',
+        // Receipt upload (Image only)
+        Text(
+            settings.ibans.isEmpty
+                ? 'Dekont Görseli (Opsiyonel)'
+                : 'Dekont Görseli *',
             style: TextStyle(
                 color: AppColors.textPrimary,
                 fontSize: 15,
@@ -270,14 +281,15 @@ class _StoreOrderFormScreenState extends ConsumerState<StoreOrderFormScreen> {
         GestureDetector(
           onTap: _pickReceipt,
           child: Container(
-            height: 80,
+            padding: const EdgeInsets.all(12),
+            constraints: const BoxConstraints(minHeight: 80),
             decoration: BoxDecoration(
-              color: _receiptPdf != null
+              color: _receiptImage != null
                   ? AppColors.success.withValues(alpha: 0.08)
                   : AppColors.surface2,
               borderRadius: BorderRadius.circular(12),
               border: Border.all(
-                color: _receiptPdf != null
+                color: _receiptImage != null
                     ? AppColors.success.withValues(alpha: 0.4)
                     : AppColors.border,
               ),
@@ -285,30 +297,53 @@ class _StoreOrderFormScreenState extends ConsumerState<StoreOrderFormScreen> {
             child: Row(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                Icon(
-                  _receiptPdf != null
-                      ? Icons.description_outlined
-                      : Icons.upload_file_outlined,
-                  size: 28,
-                  color: _receiptPdf != null
-                      ? AppColors.success
-                      : AppColors.textSecondary,
-                ),
-                const SizedBox(width: 10),
+                if (_receiptImage != null) ...[
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(8),
+                    child: SizedBox(
+                      width: 56,
+                      height: 56,
+                      child: PlatformImageFile(
+                        bytes: _receiptImage!.bytes,
+                        file: _receiptImage!.dartFile,
+                        width: 56,
+                        height: 56,
+                        fit: BoxFit.cover,
+                        borderRadius: 8,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                ] else ...[
+                  Icon(
+                    Icons.add_photo_alternate_outlined,
+                    size: 28,
+                    color: AppColors.textSecondary,
+                  ),
+                  const SizedBox(width: 10),
+                ],
                 Expanded(
                   child: Text(
-                    _receiptPdf != null
-                        ? 'Yüklendi: ${_receiptPdf!.name}'
-                        : 'PDF dosyası seçmek için dokunun\n(maks. 10MB)',
-                    textAlign: TextAlign.center,
+                    _receiptImage != null
+                        ? 'Dekont görseli seçildi\n(Değiştirmek için dokunun)'
+                        : 'Dekont fotoğrafı / ekran görüntüsü seçmek için dokunun',
+                    textAlign:
+                        _receiptImage != null ? TextAlign.left : TextAlign.center,
                     style: TextStyle(
-                      color: _receiptPdf != null
+                      color: _receiptImage != null
                           ? AppColors.success
                           : AppColors.textSecondary,
                       fontSize: 12,
                     ),
                   ),
                 ),
+                if (_receiptImage != null)
+                  IconButton(
+                    onPressed: () => setState(() => _receiptImage = null),
+                    icon: Icon(Icons.close,
+                        size: 18, color: AppColors.textSecondary),
+                    tooltip: 'Kaldır',
+                  ),
               ],
             ),
           ),

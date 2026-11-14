@@ -44,33 +44,47 @@ final cleaningScheduleProvider =
               weekKey: weekKey, weekStart: CleaningDates.parseKey(weekKey)));
 });
 
+/// Stream of all realized schedule documents in `cleaning_schedule`, ordered
+/// chronologically by `weekKey` (`YYYY-MM-DD`).
+final allScheduledCleaningWeeksProvider =
+    StreamProvider.autoDispose<List<CleaningSchedule>>((ref) {
+  final firestore = ref.watch(firestoreProvider);
+  return firestore.collection('cleaning_schedule').snapshots().map((snap) {
+    final list =
+        snap.docs.map((d) => CleaningSchedule.fromDoc(d.id, d)).toList();
+    list.sort((a, b) => a.weekKey.compareTo(b.weekKey));
+    return list;
+  });
+});
+
 /// Upcoming weeks (starting from the current ISO week) as schedule records,
 /// for the calendar / "sırada kim var" view.
+///
+/// Includes at least the next 12 weeks AND any additional future weeks that
+/// have been realized in `cleaning_schedule` (no 10-item `whereIn` cap).
 final upcomingCleaningProvider =
     StreamProvider.autoDispose<List<CleaningSchedule>>((ref) {
   final firestore = ref.watch(firestoreProvider);
   final now = DateTime.now();
   final startMonday = CleaningDates.mondayOf(now);
-  // Next 12 weeks (including the current one).
-  final keys = List.generate(12,
+  final startKey = CleaningDates.keyOfMonday(startMonday);
+  final defaultKeys = List.generate(12,
       (i) => CleaningDates.keyOfMonday(startMonday.add(Duration(days: 7 * i))));
-  final stream = firestore
-      .collection('cleaning_schedule')
-      .where(FieldPath.documentId,
-          whereIn: keys.length <= 10 ? keys : keys.sublist(0, 10))
-      .snapshots()
-      .map((snap) {
+
+  return firestore.collection('cleaning_schedule').snapshots().map((snap) {
     final byKey = <String, CleaningSchedule>{};
     for (final d in snap.docs) {
-      byKey[d.id] = CleaningSchedule.fromDoc(d.id, d);
+      if (d.id.compareTo(startKey) >= 0) {
+        byKey[d.id] = CleaningSchedule.fromDoc(d.id, d);
+      }
     }
-    return keys.map((k) {
+    final allKeys = <String>{...defaultKeys, ...byKey.keys}.toList()..sort();
+    return allKeys.map((k) {
       final s = byKey[k];
       if (s != null) return s;
       return CleaningSchedule(weekKey: k, weekStart: CleaningDates.parseKey(k));
     }).toList();
   });
-  return stream;
 });
 
 class CleaningRepository {
@@ -143,30 +157,43 @@ class CleaningRepository {
   /// Realizes (writes) schedule records for [count] weeks beginning at
   /// [startMonday], applying the given (ordered) rotation cyclically.
   ///
-  /// Existing schedule records are NOT overwritten (e.g. overrides/checklists
-  /// are preserved). Items for each new week are seeded from [shoppingTemplate].
+  /// When [overwriteExisting] is `false`, existing schedule documents are left
+  /// untouched so manual overrides and completed checklists are preserved.
+  /// When [overwriteExisting] is `true`, all [count] weeks are rewritten from
+  /// the current rotation and any previous manual overrides on those weeks are
+  /// cleared.
   Future<int> realizeWeeks({
     required List<CleaningRotationSlot> rotation,
     required DateTime startMonday,
     required int count,
     required List<String> shoppingTemplate,
+    bool overwriteExisting = false,
   }) async {
+    if (rotation.isEmpty) return 0;
+
+    final existingSnap = await _firestore.collection('cleaning_schedule').get();
+    final existingIds = existingSnap.docs.map((d) => d.id).toSet();
+
     final batch = _firestore.batch();
     var created = 0;
 
     for (var i = 0; i < count; i++) {
       final monday = startMonday.add(Duration(days: 7 * i));
       final key = CleaningDates.keyOfMonday(monday);
+      if (!overwriteExisting && existingIds.contains(key)) {
+        continue;
+      }
+
       final ref = _firestore.collection('cleaning_schedule').doc(key);
-
-      if (rotation.isEmpty) continue;
-
       final slot = rotation[i % rotation.length];
       final items = shoppingTemplate
           .where((s) => s.trim().isNotEmpty)
-          .map((name) => CleaningItem(
-                id: '${key}_${DateTime.now().microsecondsSinceEpoch}_$i',
-                name: name.trim(),
+          .toList()
+          .asMap()
+          .entries
+          .map((entry) => CleaningItem(
+                id: '${key}_${DateTime.now().microsecondsSinceEpoch}_${i}_${entry.key}',
+                name: entry.value.trim(),
               ).toMap())
           .toList();
 
@@ -179,6 +206,9 @@ class CleaningRepository {
           'assignmentType': slot.assignmentType,
           'targetIds': slot.targetIds,
           'label': slot.label,
+          'overrideAssignmentType': FieldValue.delete(),
+          'overrideTargetIds': FieldValue.delete(),
+          'overrideLabel': FieldValue.delete(),
           'items': items,
           'completed': false,
           'createdAt': FieldValue.serverTimestamp(),
@@ -188,13 +218,63 @@ class CleaningRepository {
       created++;
     }
 
-    await batch.commit();
+    if (created > 0) {
+      await batch.commit();
+    }
     // Materialize a `startWeekKey` so future scheduled jobs have an anchor.
     await _firestore.collection('cleaning_meta').doc('config').set({
       'startWeekKey': CleaningDates.keyOfMonday(startMonday),
       'updatedAt': FieldValue.serverTimestamp(),
     }, SetOptions(merge: true));
     return created;
+  }
+
+  /// Creates or updates a single week's schedule directly.
+  Future<void> saveSingleWeek({
+    required String weekKey,
+    required String assignmentType,
+    required List<String> targetIds,
+    String? label,
+    List<String>? shoppingTemplate,
+  }) async {
+    final monday = CleaningDates.mondayOf(CleaningDates.parseKey(weekKey));
+    final normalizedKey = CleaningDates.keyOfMonday(monday);
+    final docRef =
+        _firestore.collection('cleaning_schedule').doc(normalizedKey);
+    final existing = await docRef.get();
+
+    final data = <String, dynamic>{
+      'weekKey': normalizedKey,
+      'weekStart': Timestamp.fromDate(monday),
+      'assignmentType': assignmentType,
+      'targetIds': targetIds,
+      'label': (label == null || label.trim().isEmpty) ? null : label.trim(),
+      'overrideAssignmentType': FieldValue.delete(),
+      'overrideTargetIds': FieldValue.delete(),
+      'overrideLabel': FieldValue.delete(),
+    };
+
+    if (!existing.exists) {
+      final items = (shoppingTemplate ?? const <String>[])
+          .where((s) => s.trim().isNotEmpty)
+          .toList()
+          .asMap()
+          .entries
+          .map((entry) => CleaningItem(
+                id: '${normalizedKey}_${DateTime.now().microsecondsSinceEpoch}_${entry.key}',
+                name: entry.value.trim(),
+              ).toMap())
+          .toList();
+      data['items'] = items;
+      data['completed'] = false;
+      data['createdAt'] = FieldValue.serverTimestamp();
+    }
+
+    await docRef.set(data, SetOptions(merge: true));
+  }
+
+  Future<void> deleteWeekSchedule(String weekKey) async {
+    await _firestore.collection('cleaning_schedule').doc(weekKey).delete();
   }
 
   // ── Week mutations ─────────────────────────────────────────────────────────

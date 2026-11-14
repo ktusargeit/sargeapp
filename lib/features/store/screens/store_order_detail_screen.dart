@@ -1,11 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:sarge_depo_app/core/utils/snackbar_utils.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import '../../../core/permissions/permission_system.dart';
 import '../../../core/providers/auth_providers.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../../core/widgets/full_screen_image_view.dart';
+import '../../../core/widgets/safe_network_image.dart';
 import '../../profile/screens/profile_screen.dart';
 import '../models/store_models.dart';
 import '../providers/store_providers.dart';
@@ -71,18 +72,7 @@ class _StoreOrderDetailScreenState
   }
 
   Future<void> _openReceipt(String url) async {
-    final uri = Uri.parse(url);
-    try {
-      await launchUrl(uri, mode: LaunchMode.externalApplication);
-    } catch (e) {
-      if (mounted) {
-        TopSnackBar.showSnackBar(
-            context,
-            SnackBar(
-                content: Text('PDF açılamadı: $e'),
-                backgroundColor: AppColors.error));
-      }
-    }
+    openNetworkImageViewer(context, url);
   }
 
   @override
@@ -232,23 +222,51 @@ class _OrderDetailBody extends StatelessWidget {
         const SizedBox(height: 8),
         Card(
           color: AppColors.surface,
-          child: ListTile(
-            leading: const Icon(Icons.description_outlined,
-                color: AppColors.success),
-            title: const Text('Dekont PDF'),
-            subtitle: Text(
-              order.receiptUrl.isEmpty ? 'Dekont bulunamadı' : 'PDF dosyası',
-              style: TextStyle(color: AppColors.textSecondary),
-            ),
-            trailing: order.receiptUrl.isNotEmpty
-                ? IconButton(
-                    icon: Icon(Icons.open_in_new,
-                        size: 18, color: AppColors.textSecondary),
-                    tooltip: 'Aç/İndir',
-                    onPressed: onOpenReceipt,
-                  )
-                : null,
-          ),
+          child: order.receiptUrl.isEmpty
+              ? ListTile(
+                  leading: Icon(Icons.image_not_supported_outlined,
+                      color: AppColors.textSecondary),
+                  title: const Text('Dekont Görseli'),
+                  subtitle: Text(
+                    'Dekont yüklenmedi',
+                    style: TextStyle(color: AppColors.textSecondary),
+                  ),
+                )
+              : InkWell(
+                  borderRadius: BorderRadius.circular(12),
+                  onTap: onOpenReceipt,
+                  child: Padding(
+                    padding: const EdgeInsets.all(12),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(10),
+                          child: SafeNetworkImage(
+                            url: order.receiptUrl,
+                            width: double.infinity,
+                            height: 200,
+                            fit: BoxFit.cover,
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        const Row(
+                          mainAxisAlignment: MainAxisAlignment.end,
+                          children: [
+                            Icon(Icons.zoom_in,
+                                size: 16, color: AppColors.sargeGold),
+                            SizedBox(width: 4),
+                            Text(
+                              'Tam ekran görüntülemek için dokunun',
+                              style: TextStyle(
+                                  color: AppColors.sargeGold, fontSize: 12),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
         ),
         const SizedBox(height: 12),
 

@@ -5,6 +5,7 @@ import '../../../core/theme/app_colors.dart';
 import '../../../core/constants/app_constants.dart';
 import '../../../core/providers/auth_providers.dart';
 import '../../../core/utils/operation_feedback.dart';
+import '../../../core/widgets/safe_network_image.dart';
 import '../models/depo_models.dart';
 import '../providers/depo_providers.dart';
 import 'inventory_add_screen.dart';
@@ -139,7 +140,11 @@ void _showFullScreenImage(BuildContext context, String url) {
         body: Center(
           child: InteractiveViewer(
             maxScale: 5.0,
-            child: Image.network(url, fit: BoxFit.contain),
+            child: SafeNetworkImage(
+              url: url,
+              maxCacheWidth: 1080,
+              fit: BoxFit.contain,
+            ),
           ),
         ),
       ),
@@ -160,24 +165,22 @@ class _ItemDetailView extends StatelessWidget {
         if (item.imageUrl != null && item.imageUrl!.isNotEmpty)
           GestureDetector(
             onTap: () => _showFullScreenImage(context, item.imageUrl!),
-            child: ClipRRect(
+            child: SafeNetworkImage(
+              url: item.imageUrl!,
+              width: double.infinity,
+              height: 200,
+              fit: BoxFit.cover,
               borderRadius: BorderRadius.circular(AppConstants.radiusMd),
-              child: Image.network(
-                item.imageUrl!,
-                width: double.infinity,
-                height: 200,
-                fit: BoxFit.cover,
-                errorBuilder: (_, __, ___) => Container(
-                  height: 160,
-                  decoration: BoxDecoration(
-                    color: AppColors.surface2,
-                    borderRadius: BorderRadius.circular(AppConstants.radiusMd),
-                    border: Border.all(color: AppColors.border),
-                  ),
-                  child: Center(
-                    child: Icon(Icons.inventory_2_outlined,
-                        size: 48, color: AppColors.textSecondary),
-                  ),
+              errorWidget: Container(
+                height: 160,
+                decoration: BoxDecoration(
+                  color: AppColors.surface2,
+                  borderRadius: BorderRadius.circular(AppConstants.radiusMd),
+                  border: Border.all(color: AppColors.border),
+                ),
+                child: Center(
+                  child: Icon(Icons.inventory_2_outlined,
+                      size: 48, color: AppColors.textSecondary),
                 ),
               ),
             ),
@@ -253,14 +256,12 @@ class _ItemDetailView extends StatelessWidget {
           // Location photo – tap to view full screen
           GestureDetector(
             onTap: () => _showFullScreenImage(context, item.locationImageUrl!),
-            child: ClipRRect(
+            child: SafeNetworkImage(
+              url: item.locationImageUrl!,
+              width: double.infinity,
+              height: 200,
+              fit: BoxFit.cover,
               borderRadius: BorderRadius.circular(AppConstants.radiusMd),
-              child: Image.network(
-                item.locationImageUrl!,
-                width: double.infinity,
-                height: 200,
-                fit: BoxFit.cover,
-              ),
             ),
           ),
         ],

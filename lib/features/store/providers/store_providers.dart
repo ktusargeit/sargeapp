@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:file_picker/file_picker.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:sarge_depo_app/core/services/imgbb_service.dart';
 import 'package:flutter/foundation.dart';
@@ -69,17 +68,6 @@ final myOrdersProvider = StreamProvider<List<StoreOrder>>((ref) {
     return list;
   });
 });
-
-/// A picked PDF file (receipt/dekont).
-///
-/// Only `bytes` is stored (always populated via `withData: true`), because on
-/// the web the `path` property is unavailable and throws when accessed.
-class PickedPdf {
-  final Uint8List bytes;
-  final String name;
-
-  const PickedPdf({required this.bytes, required this.name});
-}
 
 /// Store repository: product CRUD + orders + settings (IBAN management).
 class StoreRepository {
@@ -152,20 +140,20 @@ class StoreRepository {
 
   // ── Orders ─────────────────────────────────────────────────────────────────
 
-  /// Creates a new order with an optional receipt PDF uploaded to Storage.
+  /// Creates a new order with an optional receipt image uploaded to ImgBB.
   Future<String> createOrder({
     required String productId,
     required String productName,
     required double price,
     required String note,
-    PickedPdf? receiptPdf,
+    PickedImage? receiptImage,
     required String userId,
     required String userName,
   }) async {
     final docRef = _firestore.collection('orders').doc();
 
-    final receiptUrl = receiptPdf != null
-        ? await _uploadPdf('store_receipts/${docRef.id}.pdf', receiptPdf)
+    final receiptUrl = receiptImage != null
+        ? await _uploadImage('store_receipts/${docRef.id}.jpg', receiptImage)
         : '';
 
     await docRef.set({
@@ -264,64 +252,11 @@ class StoreRepository {
       rethrow;
     }
   }
-
-  Future<String> _uploadPdf(String path, PickedPdf pdf) async {
-    final uid = FirebaseAuth.instance.currentUser?.uid;
-    debugPrint(
-        '[receipt-upload] path=$path uid=$uid hasBytes=${pdf.bytes.isNotEmpty}');
-
-    if (uid == null) {
-      throw Exception(
-          'Dekont yüklenemedi: oturum bilgisi bulunamadı. Lütfen çıkış yapıp tekrar giriş yapın.');
-    }
-
-    try {
-      final fileName = path.split('/').last;
-      final url = await ImgbbService.uploadImage(pdf.bytes, fileName: fileName);
-      if (url == null) throw Exception('ImgBB upload failed');
-      debugPrint('[receipt-upload] OK path=$path url=$url');
-      return url;
-    } catch (e, st) {
-      debugPrint(
-          '[receipt-upload] FAILED path=$path uid=$uid error=$e\n$st');
-      rethrow;
-    }
-  }
 }
 
 final storeRepositoryProvider = Provider<StoreRepository>((ref) {
   return StoreRepository(ref.watch(firestoreProvider));
 });
-
-/// Picks a PDF file for a receipt/dekont.
-/// Returns null if the user cancels, or throws if the file is not a PDF
-/// or exceeds [maxBytes] (default 10 MB).
-Future<PickedPdf?> pickReceiptPdf({int maxBytes = 10 * 1024 * 1024}) async {
-  final result = await FilePicker.platform.pickFiles(
-    type: FileType.custom,
-    allowedExtensions: const ['pdf'],
-    withData: true,
-  );
-  if (result == null || result.files.isEmpty) return null;
-
-  final file = result.files.single;
-  final name = file.name.toLowerCase();
-  if (!name.endsWith('.pdf')) {
-    throw const FormatException('Lütfen sadece PDF dosyası yükleyin.');
-  }
-  if (file.size > maxBytes) {
-    throw const FormatException(
-        'Dosya boyutu 10MB sınırını aşıyor. Lütfen daha küçük bir PDF seçin.');
-  }
-
-  final bytes = file.bytes;
-  if (bytes == null || bytes.isEmpty) {
-    throw const FormatException(
-        'PDF dosyası okunamadı. Lütfen tekrar deneyin.');
-  }
-
-  return PickedPdf(bytes: bytes, name: file.name);
-}
 
 /// Sends a notification to all users with `manageStore` permission
 /// (or default: admin / board_president / board_member / captain / unit_lead).

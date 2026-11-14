@@ -46,6 +46,14 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
     final profileAsync = ref.watch(userProfileProvider(widget.userId));
     final currentUser = ref.watch(currentAppUserProvider).valueOrNull;
     final isOwnProfile = currentUser?.uid == widget.userId;
+    final cachedFromAllUsers = ref
+        .watch(allUsersProvider)
+        .valueOrNull
+        ?.where((u) => u.uid == widget.userId)
+        .firstOrNull;
+    final effectiveUser = profileAsync.valueOrNull ??
+        (isOwnProfile ? currentUser : null) ??
+        cachedFromAllUsers;
 
     return Scaffold(
       backgroundColor: AppColors.background,
@@ -59,9 +67,8 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
                   color: AppColors.sargeGold),
               tooltip: 'Ünvanları Yönet / Sil',
               onPressed: () {
-                final targetUser = profileAsync.valueOrNull;
-                if (targetUser != null) {
-                  showUserTitleManagementSheet(context, ref, targetUser);
+                if (effectiveUser != null) {
+                  showUserTitleManagementSheet(context, ref, effectiveUser);
                 }
               },
             ),
@@ -74,78 +81,83 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
             ),
         ],
       ),
-      body: profileAsync.when(
-        data: (user) {
-          if (user == null) {
-            return Center(
-                child: Text('Kullanıcı bulunamadı.',
-                    style: TextStyle(color: AppColors.textSecondary)));
-          }
+      body: effectiveUser != null
+          ? _buildProfileContent(effectiveUser, isOwnProfile: isOwnProfile)
+          : profileAsync.when(
+              data: (user) {
+                if (user == null) {
+                  return Center(
+                      child: Text('Kullanıcı bulunamadı.',
+                          style: TextStyle(color: AppColors.textSecondary)));
+                }
+                return _buildProfileContent(user, isOwnProfile: isOwnProfile);
+              },
+              loading: () => const Center(child: CircularProgressIndicator()),
+              error: (e, _) => Center(
+                  child: Text('Hata: $e',
+                      style: const TextStyle(color: AppColors.error))),
+            ),
+    );
+  }
 
-          final Widget tabContent;
-          switch (_tabIndex) {
-            case 0:
-              tabContent = ProfileAboutTab(user: user);
-              break;
-            case 1:
-              tabContent = ProfileTasksTab(user: user);
-              break;
-            case 2:
-              tabContent = ProfileExperienceSection(user: user);
-              break;
-            default:
-              tabContent = ProfileConnectionsSection(user: user);
-          }
+  Widget _buildProfileContent(AppUser user, {required bool isOwnProfile}) {
+    final Widget tabContent;
+    switch (_tabIndex) {
+      case 0:
+        tabContent = ProfileAboutTab(user: user);
+        break;
+      case 1:
+        tabContent = ProfileTasksTab(user: user);
+        break;
+      case 2:
+        tabContent = ProfileExperienceSection(user: user);
+        break;
+      default:
+        tabContent = ProfileConnectionsSection(user: user);
+    }
 
-          return CustomScrollView(
-            slivers: [
-              SliverToBoxAdapter(
-                child: ProfileHero(user: user, isOwnProfile: isOwnProfile),
+    return CustomScrollView(
+      slivers: [
+        SliverToBoxAdapter(
+          child: ProfileHero(user: user, isOwnProfile: isOwnProfile),
+        ),
+        SliverToBoxAdapter(child: ProfileIdentityShowcase(user: user)),
+        SliverToBoxAdapter(
+          child: Container(
+            margin: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+            padding: const EdgeInsets.all(4),
+            decoration: BoxDecoration(
+              color: AppColors.surface2,
+              borderRadius: BorderRadius.circular(30),
+              border: Border.all(color: AppColors.border),
+            ),
+            child: TabBar(
+              controller: _tabController,
+              indicator: const BoxDecoration(
+                color: AppColors.sargeGold,
+                borderRadius: BorderRadius.all(Radius.circular(30)),
               ),
-              SliverToBoxAdapter(child: ProfileIdentityShowcase(user: user)),
-              SliverToBoxAdapter(
-                child: Container(
-                  margin: const EdgeInsets.fromLTRB(16, 12, 16, 4),
-                  padding: const EdgeInsets.all(4),
-                  decoration: BoxDecoration(
-                    color: AppColors.surface2,
-                    borderRadius: BorderRadius.circular(30),
-                    border: Border.all(color: AppColors.border),
-                  ),
-                  child: TabBar(
-                    controller: _tabController,
-                    indicator: const BoxDecoration(
-                      color: AppColors.sargeGold,
-                      borderRadius: BorderRadius.all(Radius.circular(30)),
-                    ),
-                    indicatorSize: TabBarIndicatorSize.tab,
-                    dividerColor: Colors.transparent,
-                    labelColor: AppColors.background,
-                    unselectedLabelColor: AppColors.textSecondary,
-                    labelStyle: const TextStyle(
-                        fontSize: 12, fontWeight: FontWeight.w700),
-                    unselectedLabelStyle: const TextStyle(
-                        fontSize: 12, fontWeight: FontWeight.w600),
-                    indicatorPadding: EdgeInsets.zero,
-                    tabs: const [
-                      Tab(height: 32, text: 'Hakkında'),
-                      Tab(height: 32, text: 'Görevler'),
-                      Tab(height: 32, text: 'Deneyim'),
-                      Tab(height: 32, text: 'Bağlantılar'),
-                    ],
-                  ),
-                ),
-              ),
-              SliverToBoxAdapter(child: tabContent),
-              const SliverToBoxAdapter(child: SizedBox(height: 32)),
-            ],
-          );
-        },
-        loading: () => const Center(child: CircularProgressIndicator()),
-        error: (e, _) => Center(
-            child: Text('Hata: $e',
-                style: const TextStyle(color: AppColors.error))),
-      ),
+              indicatorSize: TabBarIndicatorSize.tab,
+              dividerColor: Colors.transparent,
+              labelColor: AppColors.background,
+              unselectedLabelColor: AppColors.textSecondary,
+              labelStyle:
+                  const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+              unselectedLabelStyle:
+                  const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+              indicatorPadding: EdgeInsets.zero,
+              tabs: const [
+                Tab(height: 32, text: 'Hakkında'),
+                Tab(height: 32, text: 'Görevler'),
+                Tab(height: 32, text: 'Deneyim'),
+                Tab(height: 32, text: 'Bağlantılar'),
+              ],
+            ),
+          ),
+        ),
+        SliverToBoxAdapter(child: tabContent),
+        const SliverToBoxAdapter(child: SizedBox(height: 32)),
+      ],
     );
   }
 

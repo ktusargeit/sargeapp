@@ -10,6 +10,7 @@ import '../../../core/models/user_profile_models.dart';
 import '../../../core/providers/auth_providers.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/utils/image_utils.dart';
+import '../../../core/widgets/safe_network_image.dart';
 import 'profile_basic_info.dart';
 import 'past_experience_form.dart';
 
@@ -137,6 +138,12 @@ class _ProfileEditScreenState extends ConsumerState<ProfileEditScreen> {
 
   PickedImage? _avatar;
   PickedImage? _cover;
+  String? _uploadedPhotoUrl;
+  String? _uploadedCoverUrl;
+  int _avatarVersion = 0;
+  int _coverVersion = 0;
+  bool _uploadingAvatar = false;
+  bool _uploadingCover = false;
   bool _saving = false;
 
   late List<Map<String, dynamic>> _links;
@@ -168,30 +175,154 @@ class _ProfileEditScreenState extends ConsumerState<ProfileEditScreen> {
   ImageProvider? _avatarProvider() {
     if (_avatar?.bytes != null) return MemoryImage(_avatar!.bytes!);
     if (_avatar?.dartFile != null) return FileImage(_avatar!.dartFile!);
-    if (widget.user.photoUrl != null && widget.user.photoUrl!.isNotEmpty) {
-      return NetworkImage(widget.user.photoUrl!);
-    }
     return null;
   }
 
   ImageProvider? _coverProvider() {
     if (_cover?.bytes != null) return MemoryImage(_cover!.bytes!);
     if (_cover?.dartFile != null) return FileImage(_cover!.dartFile!);
-    if (widget.user.coverPhotoUrl != null &&
-        widget.user.coverPhotoUrl!.isNotEmpty) {
-      return NetworkImage(widget.user.coverPhotoUrl!);
-    }
     return null;
   }
 
   Future<void> _pickAvatar() async {
-    final picked = await PickedImage.pick(ImageSource.gallery);
-    if (picked != null) setState(() => _avatar = picked);
+    if (_uploadingAvatar) return;
+    final picked = await PickedImage.pick(
+      ImageSource.gallery,
+      context: context,
+      initialAspectRatio: 1.0,
+      maxWidth: 800,
+      maxHeight: 800,
+    );
+    if (picked == null || !mounted) return;
+
+    setState(() {
+      _avatar = picked;
+      _avatarVersion++;
+      _uploadingAvatar = true;
+    });
+
+    try {
+      final compressed = await picked.compressedUploadBytes();
+      Uint8List? avatarBytes =
+          compressed.isNotEmpty ? compressed : picked.bytes;
+      if (avatarBytes == null && picked.dartFile != null) {
+        avatarBytes = await picked.dartFile!.readAsBytes();
+      }
+      if (avatarBytes == null || avatarBytes.isEmpty) {
+        throw Exception('Fotoğraf verisi okunamadı.');
+      }
+
+      final ts = DateTime.now().millisecondsSinceEpoch;
+      final url = await ImgbbService.uploadImage(
+        avatarBytes,
+        fileName: '${widget.user.uid}_$ts.jpg',
+      );
+      if (url == null || url.isEmpty) {
+        throw Exception('Fotoğraf sunucuya yüklenemedi.');
+      }
+
+      await ref
+          .read(firestoreProvider)
+          .collection('users')
+          .doc(widget.user.uid)
+          .update({'photoUrl': url});
+
+      if (mounted) {
+        setState(() => _uploadedPhotoUrl = url);
+        TopSnackBar.showSnackBar(
+          context,
+          const SnackBar(
+            content: Text('Profil fotoğrafı güncellendi.'),
+            backgroundColor: AppColors.success,
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _avatar = null;
+          _avatarVersion++;
+        });
+        TopSnackBar.showSnackBar(
+          context,
+          SnackBar(
+            content: Text('Profil fotoğrafı yüklenemedi: $e'),
+            backgroundColor: AppColors.error,
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _uploadingAvatar = false);
+    }
   }
 
   Future<void> _pickCover() async {
-    final picked = await PickedImage.pick(ImageSource.gallery);
-    if (picked != null) setState(() => _cover = picked);
+    if (_uploadingCover) return;
+    final picked = await PickedImage.pick(
+      ImageSource.gallery,
+      context: context,
+    );
+    if (picked == null || !mounted) return;
+
+    setState(() {
+      _cover = picked;
+      _coverVersion++;
+      _uploadingCover = true;
+    });
+
+    try {
+      final compressed = await picked.compressedUploadBytes();
+      Uint8List? coverBytes =
+          compressed.isNotEmpty ? compressed : picked.bytes;
+      if (coverBytes == null && picked.dartFile != null) {
+        coverBytes = await picked.dartFile!.readAsBytes();
+      }
+      if (coverBytes == null || coverBytes.isEmpty) {
+        throw Exception('Fotoğraf verisi okunamadı.');
+      }
+
+      final ts = DateTime.now().millisecondsSinceEpoch;
+      final url = await ImgbbService.uploadImage(
+        coverBytes,
+        fileName: '${widget.user.uid}_cover_$ts.jpg',
+      );
+      if (url == null || url.isEmpty) {
+        throw Exception('Kapak fotoğrafı sunucuya yüklenemedi.');
+      }
+
+      await ref
+          .read(firestoreProvider)
+          .collection('users')
+          .doc(widget.user.uid)
+          .update({'coverPhotoUrl': url});
+
+      if (mounted) {
+        setState(() => _uploadedCoverUrl = url);
+        TopSnackBar.showSnackBar(
+          context,
+          const SnackBar(
+            content: Text('Kapak fotoğrafı güncellendi.'),
+            backgroundColor: AppColors.success,
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _cover = null;
+          _coverVersion++;
+        });
+        TopSnackBar.showSnackBar(
+          context,
+          SnackBar(
+            content: Text('Kapak fotoğrafı yüklenemedi: $e'),
+            backgroundColor: AppColors.error,
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _uploadingCover = false);
+    }
   }
 
   @override
@@ -307,6 +438,11 @@ class _ProfileEditScreenState extends ConsumerState<ProfileEditScreen> {
   }
 
   Widget _buildPhotosSection(ImageProvider? avatar, ImageProvider? cover) {
+    final remoteAvatarUrl = _uploadedPhotoUrl ?? widget.user.photoUrl;
+    final remoteCoverUrl = _uploadedCoverUrl ?? widget.user.coverPhotoUrl;
+    final hasRemoteCover =
+        remoteCoverUrl != null && remoteCoverUrl.trim().isNotEmpty;
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -321,14 +457,45 @@ class _ProfileEditScreenState extends ConsumerState<ProfileEditScreen> {
                   shape: BoxShape.circle,
                   border: Border.all(color: AppColors.sargeGold, width: 2),
                 ),
-                child: CircleAvatar(
-                  radius: 42,
-                  backgroundColor: AppColors.surface2,
-                  backgroundImage: avatar,
-                  child: avatar == null
-                      ? Icon(Icons.add_a_photo_outlined,
-                          size: 30, color: AppColors.textSecondary)
-                      : null,
+                child: Stack(
+                  alignment: Alignment.center,
+                  children: [
+                    if (avatar != null)
+                      CircleAvatar(
+                        key: ValueKey('edit_avatar_$_avatarVersion'),
+                        radius: 42,
+                        backgroundColor: AppColors.surface2,
+                        backgroundImage: avatar,
+                      )
+                    else
+                      SafeAvatar(
+                        key: ValueKey(
+                            'edit_avatar_remote_${remoteAvatarUrl ?? ''}_$_avatarVersion'),
+                        url: remoteAvatarUrl,
+                        radius: 42,
+                        fallbackIcon: Icons.add_a_photo_outlined,
+                        backgroundColor: AppColors.surface2,
+                      ),
+                    if (_uploadingAvatar)
+                      Container(
+                        width: 84,
+                        height: 84,
+                        decoration: const BoxDecoration(
+                          color: Colors.black54,
+                          shape: BoxShape.circle,
+                        ),
+                        child: const Center(
+                          child: SizedBox(
+                            width: 24,
+                            height: 24,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2.5,
+                              color: AppColors.sargeGold,
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
                 ),
               ),
             ),
@@ -366,18 +533,40 @@ class _ProfileEditScreenState extends ConsumerState<ProfileEditScreen> {
               child: Stack(
                 fit: StackFit.expand,
                 children: [
-                  cover != null
-                      ? Image(
-                          image: cover,
-                          fit: BoxFit.cover,
-                          errorBuilder: (_, __, ___) =>
-                              const ProfileCoverFallback())
-                      : const ProfileCoverFallback(),
+                  if (cover != null)
+                    Image(
+                      key: ValueKey('edit_cover_$_coverVersion'),
+                      image: cover,
+                      fit: BoxFit.cover,
+                      errorBuilder: (_, __, ___) =>
+                          const ProfileCoverFallback(),
+                    )
+                  else if (hasRemoteCover)
+                    SafeNetworkImage(
+                      key: ValueKey(
+                          'edit_cover_remote_${remoteCoverUrl}_$_coverVersion'),
+                      url: remoteCoverUrl,
+                      width: double.infinity,
+                      height: 150,
+                      fit: BoxFit.cover,
+                      errorWidget: const ProfileCoverFallback(),
+                    )
+                  else
+                    const ProfileCoverFallback(),
                   Container(
                     color: Colors.black.withValues(alpha: 0.25),
-                    child: const Center(
-                      child: Icon(Icons.camera_alt_outlined,
-                          color: Colors.white, size: 30),
+                    child: Center(
+                      child: _uploadingCover
+                          ? const SizedBox(
+                              width: 26,
+                              height: 26,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2.5,
+                                color: AppColors.sargeGold,
+                              ),
+                            )
+                          : const Icon(Icons.camera_alt_outlined,
+                              color: Colors.white, size: 30),
                     ),
                   ),
                 ],
@@ -772,27 +961,41 @@ class _ProfileEditScreenState extends ConsumerState<ProfileEditScreen> {
     }
     setState(() => _saving = true);
     try {
-      String? photoUrl = widget.user.photoUrl;
-      if (_avatar != null) {
-        Uint8List? avatarBytes = _avatar!.bytes;
+      String? photoUrl = _uploadedPhotoUrl ?? widget.user.photoUrl;
+      if (_avatar != null && _uploadedPhotoUrl == null) {
+        final compressed = await _avatar!.compressedUploadBytes();
+        Uint8List? avatarBytes =
+            compressed.isNotEmpty ? compressed : _avatar!.bytes;
         if (avatarBytes == null && _avatar!.dartFile != null) {
           avatarBytes = await _avatar!.dartFile!.readAsBytes();
         }
-        if (avatarBytes != null) {
-          final url = await ImgbbService.uploadImage(avatarBytes, fileName: '${widget.user.uid}.jpg');
-          if (url != null) photoUrl = url;
+        if (avatarBytes != null && avatarBytes.isNotEmpty) {
+          final ts = DateTime.now().millisecondsSinceEpoch;
+          final url = await ImgbbService.uploadImage(avatarBytes,
+              fileName: '${widget.user.uid}_$ts.jpg');
+          if (url == null || url.isEmpty) {
+            throw Exception('Profil fotoğrafı sunucuya yüklenemedi.');
+          }
+          photoUrl = url;
         }
       }
 
-      String? coverUrl = widget.user.coverPhotoUrl;
-      if (_cover != null) {
-        Uint8List? coverBytes = _cover!.bytes;
+      String? coverUrl = _uploadedCoverUrl ?? widget.user.coverPhotoUrl;
+      if (_cover != null && _uploadedCoverUrl == null) {
+        final compressed = await _cover!.compressedUploadBytes();
+        Uint8List? coverBytes =
+            compressed.isNotEmpty ? compressed : _cover!.bytes;
         if (coverBytes == null && _cover!.dartFile != null) {
           coverBytes = await _cover!.dartFile!.readAsBytes();
         }
-        if (coverBytes != null) {
-          final url = await ImgbbService.uploadImage(coverBytes, fileName: '${widget.user.uid}_cover.jpg');
-          if (url != null) coverUrl = url;
+        if (coverBytes != null && coverBytes.isNotEmpty) {
+          final ts = DateTime.now().millisecondsSinceEpoch;
+          final url = await ImgbbService.uploadImage(coverBytes,
+              fileName: '${widget.user.uid}_cover_$ts.jpg');
+          if (url == null || url.isEmpty) {
+            throw Exception('Kapak fotoğrafı sunucuya yüklenemedi.');
+          }
+          coverUrl = url;
         }
       }
 

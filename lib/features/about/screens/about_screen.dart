@@ -1,4 +1,3 @@
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:sarge_depo_app/core/utils/snackbar_utils.dart';
 import 'package:sarge_depo_app/core/services/imgbb_service.dart';
@@ -485,18 +484,19 @@ class _TeamCardHeader extends ConsumerWidget {
             decoration: BoxDecoration(
               color: AppColors.surface2,
               borderRadius: BorderRadius.circular(10),
-              image: team.photoUrl != null && team.photoUrl!.isNotEmpty
-                  ? DecorationImage(
-                      image: CachedNetworkImageProvider(team.photoUrl!),
-                      fit: BoxFit.cover,
-                      onError: (_, __) {},
-                    )
-                  : null,
             ),
-            child: team.photoUrl == null || team.photoUrl!.isEmpty
-                ? const Icon(Icons.groups_outlined,
-                    size: 22, color: AppColors.teamAccent)
-                : null,
+            clipBehavior: Clip.antiAlias,
+            child: team.photoUrl != null && team.photoUrl!.isNotEmpty
+                ? SafeNetworkImage(
+                    url: team.photoUrl!,
+                    width: 42,
+                    height: 42,
+                    fit: BoxFit.cover,
+                    errorWidget: const Icon(Icons.groups_outlined,
+                        size: 22, color: AppColors.teamAccent),
+                  )
+                : const Icon(Icons.groups_outlined,
+                    size: 22, color: AppColors.teamAccent),
           ),
           const SizedBox(width: 12),
           Expanded(
@@ -1011,11 +1011,12 @@ Future<void> _editTeamStory(BuildContext context, ClubTeam team) async {
         imageBytes = await img.dartFile!.readAsBytes();
       }
       
-      if (imageBytes != null) {
+      if (imageBytes != null && imageBytes.isNotEmpty) {
         final url = await ImgbbService.uploadImage(imageBytes, fileName: fileName);
-        if (url != null) {
-          uploaded.add(url);
+        if (url == null || url.isEmpty) {
+          throw Exception('Fotoğraf sunucuya yüklenemedi.');
         }
+        uploaded.add(url);
       }
     }
     return uploaded;
@@ -1059,12 +1060,12 @@ Future<void> _editTeamStory(BuildContext context, ClubTeam team) async {
                         : (logoUrl != null && logoUrl!.isNotEmpty
                             ? ClipRRect(
                                 borderRadius: BorderRadius.circular(15),
-                                child: CachedNetworkImage(
-                                  imageUrl: logoUrl!,
+                                child: SafeNetworkImage(
+                                  url: logoUrl!,
                                   width: 76,
                                   height: 76,
                                   fit: BoxFit.cover,
-                                  errorWidget: (_, __, ___) => const Icon(
+                                  errorWidget: const Icon(
                                       Icons.groups_outlined,
                                       size: 32,
                                       color: AppColors.teamAccent),
@@ -1125,12 +1126,12 @@ Future<void> _editTeamStory(BuildContext context, ClubTeam team) async {
                         children: [
                           ClipRRect(
                             borderRadius: BorderRadius.circular(8),
-                            child: Image.network(
-                              url,
+                            child: SafeNetworkImage(
+                              url: url,
                               width: 72,
                               height: 72,
                               fit: BoxFit.cover,
-                              errorBuilder: (_, __, ___) => Container(
+                              errorWidget: Container(
                                 width: 72,
                                 height: 72,
                                 color: AppColors.surface2,
@@ -1280,15 +1281,16 @@ Future<void> _editTeamStory(BuildContext context, ClubTeam team) async {
                         } else if (pickedLogo!.dartFile != null) {
                           logoBytes = await pickedLogo!.dartFile!.readAsBytes();
                         }
-                        if (logoBytes != null) {
+                        if (logoBytes != null && logoBytes.isNotEmpty) {
                           final fn =
                               'team_logo_${team.id}_${DateTime.now().millisecondsSinceEpoch}.png';
                           final uploadedLogo = await ImgbbService.uploadImage(
                               logoBytes,
                               fileName: fn);
-                          if (uploadedLogo != null) {
-                            logoUrl = uploadedLogo;
+                          if (uploadedLogo == null || uploadedLogo.isEmpty) {
+                            throw Exception('Logo sunucuya yüklenemedi.');
                           }
+                          logoUrl = uploadedLogo;
                         }
                       }
 
@@ -1614,11 +1616,12 @@ Future<void> _editHonoraryStory(
         imageBytes = await img.dartFile!.readAsBytes();
       }
 
-      if (imageBytes != null) {
+      if (imageBytes != null && imageBytes.isNotEmpty) {
         final url = await ImgbbService.uploadImage(imageBytes, fileName: fileName);
-        if (url != null) {
-          uploaded.add(url);
+        if (url == null || url.isEmpty) {
+          throw Exception('Fotoğraf sunucuya yüklenemedi.');
         }
+        uploaded.add(url);
       }
     }
     return uploaded;
@@ -1659,12 +1662,12 @@ Future<void> _editHonoraryStory(
                         children: [
                           ClipRRect(
                             borderRadius: BorderRadius.circular(8),
-                            child: Image.network(
-                              url,
+                            child: SafeNetworkImage(
+                              url: url,
                               width: 72,
                               height: 72,
                               fit: BoxFit.cover,
-                              errorBuilder: (_, __, ___) => Container(
+                              errorWidget: Container(
                                 width: 72,
                                 height: 72,
                                 color: AppColors.surface2,
@@ -1827,10 +1830,13 @@ class _AddArchivedTeamSheetState extends ConsumerState<_AddArchivedTeamSheet> {
         } else if (_pickedLogo!.dartFile != null) {
           uploadBytes = await _pickedLogo!.dartFile!.readAsBytes();
         }
-        if (uploadBytes != null) {
+        if (uploadBytes != null && uploadBytes.isNotEmpty) {
           final fn =
               'team_logo_${DateTime.now().millisecondsSinceEpoch}.png';
           photoUrl = await ImgbbService.uploadImage(uploadBytes, fileName: fn);
+          if (photoUrl == null || photoUrl.isEmpty) {
+            throw Exception('Logo sunucuya yüklenemedi.');
+          }
         }
       }
 

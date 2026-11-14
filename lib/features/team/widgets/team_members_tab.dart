@@ -77,13 +77,21 @@ class _TeamMembersTabState extends ConsumerState<TeamMembersTab> {
                           style: const TextStyle(fontSize: 11)),
                       onTap: () async {
                         Navigator.pop(ctx);
-                        await ref
-                            .read(firestoreProvider)
-                            .collection('teams')
-                            .doc(widget.team.id)
-                            .update({
-                          'memberIds': FieldValue.arrayUnion([user.uid]),
-                        });
+                        final firestore = ref.read(firestoreProvider);
+                        final batch = firestore.batch();
+                        batch.update(
+                          firestore.collection('teams').doc(widget.team.id),
+                          {
+                            'memberIds': FieldValue.arrayUnion([user.uid]),
+                          },
+                        );
+                        batch.update(
+                          firestore.collection('users').doc(user.uid),
+                          {
+                            'teamIds': FieldValue.arrayUnion([widget.team.id]),
+                          },
+                        );
+                        await batch.commit();
                         if (context.mounted) {
                           TopSnackBar.showSnackBar(
                               context,
@@ -111,107 +119,107 @@ class _TeamMembersTabState extends ConsumerState<TeamMembersTab> {
     final usersAsync = ref.watch(allUsersProvider);
     final unitsAsync = ref.watch(teamUnitsProvider(widget.team.id));
 
-    return Column(
-      children: [
-        unitsAsync.when(
-          data: (units) {
-            if (units.isEmpty) return const SizedBox.shrink();
-            return Container(
-              margin: const EdgeInsets.fromLTRB(16, 8, 16, 4),
-              child: DropdownButtonFormField<String?>(
-                initialValue: _filterUnitId,
-                isExpanded: true,
-                isDense: true,
-                dropdownColor: AppColors.surface2,
-                style: TextStyle(color: AppColors.textPrimary, fontSize: 13),
-                decoration: InputDecoration(
-                  contentPadding:
-                      const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                  labelText: 'Birim Filtresi',
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(8),
-                    borderSide: BorderSide(color: AppColors.border),
+    return usersAsync.when(
+      data: (users) {
+        final units = unitsAsync.valueOrNull ?? const <Map<String, dynamic>>[];
+        final members = users
+            .where((u) => widget.team.memberIds.contains(u.uid))
+            .toList();
+        final filteredMembers = members
+            .where((u) => _matchesUnitFilter(u, units))
+            .toList();
+
+        return ListView(
+          padding: const EdgeInsets.all(AppConstants.spacingMd),
+          children: [
+            if (units.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: DropdownButtonFormField<String?>(
+                  initialValue: _filterUnitId,
+                  isExpanded: true,
+                  isDense: true,
+                  dropdownColor: AppColors.surface2,
+                  style: TextStyle(color: AppColors.textPrimary, fontSize: 13),
+                  decoration: InputDecoration(
+                    contentPadding:
+                        const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                    labelText: 'Birim Filtresi',
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(8),
+                      borderSide: BorderSide(color: AppColors.border),
+                    ),
                   ),
-                ),
-                items: [
-                  const DropdownMenuItem(
-                    value: null,
-                    child: Text('Tümü'),
-                  ),
-                  ...units.map((u) => DropdownMenuItem(
-                      value: u['id'] as String,
-                      child: Text(u['name'] as String? ?? '',
-                          overflow: TextOverflow.ellipsis, maxLines: 1))),
-                ],
-                onChanged: (v) => setState(() => _filterUnitId = v),
-              ),
-            );
-          },
-          loading: () => const SizedBox.shrink(),
-          error: (_, __) => const SizedBox.shrink(),
-        ),
-        if (widget.canManage)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
-            child: SizedBox(
-              width: double.infinity,
-              child: OutlinedButton.icon(
-                onPressed: () => _showAddMemberDialog(context),
-                icon: const Icon(Icons.person_add_outlined, size: 18),
-                label: const Text('Üye Ekle'),
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: AppColors.teamAccent,
-                  side: BorderSide(
-                      color: AppColors.teamAccent.withValues(alpha: 0.5)),
+                  items: [
+                    const DropdownMenuItem(
+                      value: null,
+                      child: Text('Tümü'),
+                    ),
+                    ...units.map((u) => DropdownMenuItem(
+                        value: u['id'] as String,
+                        child: Text(u['name'] as String? ?? '',
+                            overflow: TextOverflow.ellipsis, maxLines: 1))),
+                  ],
+                  onChanged: (v) => setState(() => _filterUnitId = v),
                 ),
               ),
-            ),
-          ),
-        Expanded(
-          child: usersAsync.when(
-            data: (users) {
-              final members = users
-                  .where((u) =>
-                      widget.team.memberIds.contains(u.uid) || u.isBoardMember)
-                  .toList();
-              if (members.isEmpty) {
-                return Center(
+            if (widget.canManage)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: SizedBox(
+                  width: double.infinity,
+                  child: OutlinedButton.icon(
+                    onPressed: () => _showAddMemberDialog(context),
+                    icon: const Icon(Icons.person_add_outlined, size: 18),
+                    label: const Text('Üye Ekle'),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: AppColors.teamAccent,
+                      side: BorderSide(
+                          color: AppColors.teamAccent.withValues(alpha: 0.5)),
+                    ),
+                  ),
+                ),
+              ),
+            if (members.isEmpty)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 48),
+                child: Center(
                     child: Text('Bu takımda henüz üye yok.',
-                        style: TextStyle(color: AppColors.textSecondary)));
-              }
-              return ListView(
-                padding: const EdgeInsets.all(AppConstants.spacingMd),
-                children: [
-                  Container(
-                    decoration: BoxDecoration(
-                      color: AppColors.surface,
-                      borderRadius: BorderRadius.circular(14),
-                      border: Border.all(color: AppColors.border),
-                    ),
-                    child: Column(
-                      children: members.asMap().entries.map((e) {
-                        final user = e.value;
-                        if (!_matchesUnitFilter(user, unitsAsync.valueOrNull)) {
-                          return const SizedBox.shrink();
-                        }
-                        return TeamMemberRow(
-                          user: user,
-                          team: widget.team,
-                          canManage: widget.canManage,
-                          isAdmin: widget.isAdmin,
-                          isLast: e.key == members.length - 1,
-                        );
-                      }).toList(),
-                    ),
-                  ),
-                ],
-              );
-            },
-            loading: () => const Center(child: CircularProgressIndicator()),
-            error: (e, _) => Center(child: Text('Hata: $e')),
-          ),
-        ),
-      ],
+                        style: TextStyle(color: AppColors.textSecondary))),
+              )
+            else if (filteredMembers.isEmpty)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 48),
+                child: Center(
+                    child: Text('Bu birimde henüz üye yok.',
+                        style: TextStyle(color: AppColors.textSecondary))),
+              )
+            else
+              Container(
+                decoration: BoxDecoration(
+                  color: AppColors.surface,
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: AppColors.border),
+                ),
+                child: Column(
+                  children: filteredMembers.asMap().entries.map((e) {
+                    final user = e.value;
+                    return TeamMemberRow(
+                      key: ValueKey('team_member_${widget.team.id}_${user.uid}'),
+                      user: user,
+                      team: widget.team,
+                      canManage: widget.canManage,
+                      isAdmin: widget.canManage && widget.isAdmin,
+                      isLast: e.key == filteredMembers.length - 1,
+                    );
+                  }).toList(),
+                ),
+              ),
+          ],
+        );
+      },
+      loading: () => const Center(child: CircularProgressIndicator()),
+      error: (e, _) => Center(child: Text('Hata: $e')),
     );
   }
 }
@@ -348,9 +356,14 @@ class TeamMemberRow extends ConsumerWidget {
         showUserTitleManagementSheet(context, ref, user);
         break;
       case 'remove_member':
-        await firestore.collection('teams').doc(team.id).update({
+        final batch = firestore.batch();
+        batch.update(firestore.collection('teams').doc(team.id), {
           'memberIds': FieldValue.arrayRemove([user.uid]),
         });
+        batch.update(firestore.collection('users').doc(user.uid), {
+          'teamIds': FieldValue.arrayRemove([team.id]),
+        });
+        await batch.commit();
         if (context.mounted) {
           TopSnackBar.showSnackBar(
               context,

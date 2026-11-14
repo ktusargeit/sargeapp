@@ -17,6 +17,7 @@ import '../../../core/widgets/comment_tile.dart';
 import '../../../core/widgets/custom_delete_button.dart';
 import '../../../core/widgets/pending_message.dart';
 import '../../../core/widgets/platform_image.dart';
+import '../../../core/widgets/safe_network_image.dart';
 import '../../announcements/models/announcement_models.dart';
 import '../../announcements/providers/announcement_providers.dart';
 import '../../notifications/providers/notification_providers.dart';
@@ -64,12 +65,12 @@ class AnnouncementCard extends ConsumerWidget {
             if (announcement.imageUrl != null &&
                 announcement.imageUrl!.isNotEmpty)
               ClipRRect(
-                child: Image.network(
-                  announcement.imageUrl!,
+                child: SafeNetworkImage(
+                  url: announcement.imageUrl!,
                   height: 140,
                   width: double.infinity,
                   fit: BoxFit.cover,
-                  errorBuilder: (_, __, ___) => Container(
+                  errorWidget: Container(
                     height: 140,
                     color: AppColors.surface2,
                     child: Icon(Icons.image_not_supported_outlined,
@@ -917,12 +918,11 @@ class _AnnouncementDetailSheetState
                           const SizedBox(height: 12),
                           ClipRRect(
                             borderRadius: BorderRadius.circular(10),
-                            child: Image.network(
-                              announcement.imageUrl!,
+                            child: SafeNetworkImage(
+                              url: announcement.imageUrl!,
                               width: double.infinity,
                               fit: BoxFit.cover,
-                              errorBuilder: (_, __, ___) =>
-                                  const SizedBox.shrink(),
+                              errorWidget: const SizedBox.shrink(),
                             ),
                           ),
                         ],

@@ -1,4 +1,3 @@
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -7,6 +6,7 @@ import '../providers/auth_providers.dart';
 import '../theme/app_colors.dart';
 import 'full_screen_image_view.dart';
 import 'linkified_text.dart';
+import 'safe_network_image.dart';
 
 /// A single reusable comment/author avatar.
 ///
@@ -43,23 +43,28 @@ class UserAvatar extends ConsumerWidget {
     final displayInitial =
         displayName.isNotEmpty ? displayName[0].toUpperCase() : '?';
 
+    if (hasPhoto) {
+      return SafeAvatar(
+        key: ValueKey('user_avatar_${uid}_$photoUrl'),
+        url: photoUrl,
+        radius: radius,
+      );
+    }
+
     return CircleAvatar(
+      key: ValueKey('user_avatar_init_${uid}_$displayInitial'),
       radius: radius,
       backgroundColor: isAdminUser
           ? AppColors.sargeGold.withValues(alpha: 0.2)
           : AppColors.surface2,
-      backgroundImage: hasPhoto ? CachedNetworkImageProvider(photoUrl) : null,
-      child: hasPhoto
-          ? null
-          : Text(
-              displayInitial,
-              style: TextStyle(
-                color:
-                    isAdminUser ? AppColors.sargeGold : AppColors.textSecondary,
-                fontSize: radius * 0.78,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
+      child: Text(
+        displayInitial,
+        style: TextStyle(
+          color: isAdminUser ? AppColors.sargeGold : AppColors.textSecondary,
+          fontSize: radius * 0.78,
+          fontWeight: FontWeight.w700,
+        ),
+      ),
     );
   }
 }
@@ -446,21 +451,12 @@ class ChatBubble extends ConsumerWidget {
                             urls: imageUrls,
                             initialIndex: e.key,
                           ),
-                          child: ClipRRect(
+                          child: SafeNetworkImage(
+                            url: e.value,
+                            width: 80,
+                            height: 80,
+                            fit: BoxFit.cover,
                             borderRadius: BorderRadius.circular(6),
-                            child: CachedNetworkImage(
-                              imageUrl: e.value,
-                              width: 80,
-                              height: 80,
-                              fit: BoxFit.cover,
-                              placeholder: (_, __) => Container(
-                                width: 80,
-                                height: 80,
-                                color: AppColors.surface2,
-                              ),
-                              errorWidget: (_, __, ___) =>
-                                  const SizedBox.shrink(),
-                            ),
                           ),
                         );
                       }).toList(),
@@ -469,20 +465,12 @@ class ChatBubble extends ConsumerWidget {
                     const SizedBox(height: 6),
                     GestureDetector(
                       onTap: () => openNetworkImageViewer(context, singleImage),
-                      child: ClipRRect(
+                      child: SafeNetworkImage(
+                        url: singleImage,
+                        width: 140,
+                        height: 140,
+                        fit: BoxFit.cover,
                         borderRadius: BorderRadius.circular(6),
-                        child: CachedNetworkImage(
-                          imageUrl: singleImage,
-                          width: 140,
-                          height: 140,
-                          fit: BoxFit.cover,
-                          placeholder: (_, __) => Container(
-                            width: 140,
-                            height: 140,
-                            color: AppColors.surface2,
-                          ),
-                          errorWidget: (_, __, ___) => const SizedBox.shrink(),
-                        ),
                       ),
                     ),
                   ],

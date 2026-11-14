@@ -4,6 +4,7 @@ import '../../../core/models/app_user.dart';
 import '../../../core/models/user_profile_models.dart';
 import '../../../core/providers/auth_providers.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../../core/widgets/safe_network_image.dart';
 import '../../team/models/team_models.dart';
 import '../../team/providers/team_providers.dart';
 import 'profile_common.dart';
@@ -151,16 +152,11 @@ class ProfileTeamCard extends StatelessWidget {
       ),
       child: Row(
         children: [
-          CircleAvatar(
+          SafeAvatar(
+            url: photoUrl,
             radius: 22,
+            fallbackIcon: Icons.groups_outlined,
             backgroundColor: AppColors.surface3,
-            backgroundImage: photoUrl != null && photoUrl.isNotEmpty
-                ? NetworkImage(photoUrl)
-                : null,
-            onBackgroundImageError: photoUrl?.isNotEmpty == true ? (_, __) {} : null,
-            child: photoUrl == null || photoUrl.isEmpty
-                ? Icon(Icons.groups_outlined, color: AppColors.textSecondary)
-                : null,
           ),
           const SizedBox(width: 12),
           Expanded(

@@ -6,6 +6,7 @@ import '../../../core/constants/app_constants.dart';
 import '../../../core/providers/auth_providers.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/utils/safe_date.dart';
+import '../../../core/widgets/safe_network_image.dart';
 import '../../team/models/team_models.dart';
 import '../../team/providers/team_providers.dart';
 import '../../tasks/models/task_models.dart';
@@ -639,18 +640,11 @@ class DashboardLeaderboardRow extends ConsumerWidget {
                 ),
               ),
             ),
-            CircleAvatar(
+            SafeAvatar(
+              key: ValueKey('lb_${entry.uid}_${entry.photoUrl ?? ''}'),
+              url: entry.photoUrl,
               radius: 14,
               backgroundColor: AppColors.surface2,
-              backgroundImage:
-                  entry.photoUrl != null && entry.photoUrl!.isNotEmpty
-                      ? NetworkImage(entry.photoUrl!)
-                      : null,
-              onBackgroundImageError: entry.photoUrl?.isNotEmpty == true ? (_, __) {} : null,
-              child: entry.photoUrl == null || entry.photoUrl!.isEmpty
-                  ? Icon(Icons.person_outline,
-                      size: 12, color: AppColors.textSecondary)
-                  : null,
             ),
             const SizedBox(width: 10),
             Expanded(
