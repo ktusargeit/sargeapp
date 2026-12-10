@@ -4,8 +4,6 @@ import 'package:go_router/go_router.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/constants/app_constants.dart';
 import '../../../core/widgets/safe_network_image.dart';
-import '../../team/models/team_models.dart';
-import '../../team/providers/team_providers.dart';
 import '../models/depo_models.dart';
 import '../providers/depo_providers.dart';
 
@@ -19,9 +17,7 @@ class InventoryScreen extends ConsumerStatefulWidget {
 class _InventoryScreenState extends ConsumerState<InventoryScreen> {
   final _searchCtrl = TextEditingController();
   String _searchQuery = '';
-  String? _filterTeamId;
-  String? _filterUnitId;
-  String? _filterCategoryId;
+  String? _filterCategory;
   String? _filterLocationCategoryId;
 
   @override
@@ -85,6 +81,7 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
               // Location category filter buttons (Tümü / categories)
               _buildLocationCategoryFilter(categoriesAsync.valueOrNull ?? []),
               // Filter chips
+              // Category filter (4 fixed categories)
               SingleChildScrollView(
                 scrollDirection: Axis.horizontal,
                 padding:
@@ -92,52 +89,23 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
                 child: Row(
                   children: [
                     _FilterChipGroup(
-                      label: 'Takım',
-                      selected: _filterTeamId,
-                      stream: ref.watch(clubTeamsProvider).valueOrNull,
-                      labelFn: (t) => t is ClubTeam ? t.name : '',
-                      idFn: (t) => t is ClubTeam ? t.id : '',
-                      onChanged: (v) {
-                        setState(() {
-                          _filterTeamId = v;
-                          _filterUnitId = null;
-                          _filterCategoryId = null;
-                        });
-                      },
+                      label: 'Kategori',
+                      allLabel: 'Tüm Kategoriler',
+                      selected: _filterCategory,
+                      stream: kInventoryCategories,
+                      labelFn: (c) => c as String,
+                      idFn: (c) => c as String,
+                      onChanged: (v) => setState(() => _filterCategory = v),
                     ),
                     const SizedBox(width: 8),
-                    if (_filterTeamId != null)
-                      _FilterChipGroup(
-                        label: 'Birim',
-                        selected: _filterUnitId,
-                        stream: ref
-                            .watch(teamUnitsProvider(_filterTeamId!))
-                            .valueOrNull,
-                        labelFn: (u) =>
-                            u is Map ? (u['name'] as String? ?? '') : '',
-                        idFn: (u) => u is Map ? (u['id'] as String) : '',
-                        onChanged: (v) {
-                          setState(() {
-                            _filterUnitId = v;
-                            _filterCategoryId = null;
-                          });
-                        },
-                      ),
-                    const SizedBox(width: 8),
-                    if (_filterTeamId != null) _buildCategoryFilter(ref),
-                    const SizedBox(width: 8),
-                    if (_filterTeamId != null)
+                    if (_filterCategory != null)
                       TextButton(
                         style: TextButton.styleFrom(
                           padding: const EdgeInsets.symmetric(horizontal: 8),
                           minimumSize: Size.zero,
                           tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                         ),
-                        onPressed: () => setState(() {
-                          _filterTeamId = null;
-                          _filterUnitId = null;
-                          _filterCategoryId = null;
-                        }),
+                        onPressed: () => setState(() => _filterCategory = null),
                         child: const Text('Temizle',
                             style: TextStyle(
                                 fontSize: 12, color: AppColors.error)),
@@ -162,17 +130,9 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
 
           // Apply filters
           List<DepoItem> filtered = items;
-          if (_filterTeamId != null) {
-            filtered =
-                filtered.where((i) => i.teamId == _filterTeamId).toList();
-          }
-          if (_filterUnitId != null) {
-            filtered =
-                filtered.where((i) => i.unitId == _filterUnitId).toList();
-          }
-          if (_filterCategoryId != null) {
+          if (_filterCategory != null) {
             filtered = filtered
-                .where((i) => i.categoryId == _filterCategoryId)
+                .where((i) => i.effectiveCategory == _filterCategory)
                 .toList();
           }
           if (_filterLocationCategoryId != null) {
@@ -227,23 +187,6 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
         backgroundColor: AppColors.depoAccent,
         child: const Icon(Icons.add),
       ),
-    );
-  }
-
-  Widget _buildCategoryFilter(WidgetRef ref) {
-    final catsAsync = ref.watch(inventoryCategoriesProvider);
-    final cats = catsAsync.valueOrNull ?? [];
-    final filtered = cats
-        .where((c) => c.teamId == _filterTeamId && c.unitId == _filterUnitId)
-        .toList();
-
-    return _FilterChipGroup(
-      label: 'Kategori',
-      selected: _filterCategoryId,
-      stream: filtered,
-      labelFn: (c) => c is InventoryCategory ? c.name : '',
-      idFn: (c) => c is InventoryCategory ? c.id : '',
-      onChanged: (v) => setState(() => _filterCategoryId = v),
     );
   }
 
@@ -321,6 +264,7 @@ class _LocationFilterButton extends StatelessWidget {
 /// Horizontal scrollable filter chip group.
 class _FilterChipGroup extends StatelessWidget {
   final String label;
+  final String? allLabel;
   final String? selected;
   final List<dynamic>? stream;
   final String Function(dynamic) labelFn;
@@ -329,6 +273,7 @@ class _FilterChipGroup extends StatelessWidget {
 
   const _FilterChipGroup({
     required this.label,
+    this.allLabel,
     required this.selected,
     required this.stream,
     required this.labelFn,
@@ -359,7 +304,7 @@ class _FilterChipGroup extends StatelessWidget {
           items: [
             DropdownMenuItem<String?>(
               value: null,
-              child: Text('Tüm $label',
+              child: Text(allLabel ?? 'Tüm $label',
                   style: TextStyle(
                       color: AppColors.textSecondary.withValues(alpha: 0.6),
                       fontSize: 12)),
@@ -487,6 +432,17 @@ class _ItemCard extends StatelessWidget {
                   ],
                 ),
               ),
+              if (item.inUseText != null)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(6, 0, 6, 4),
+                  child: Text(item.inUseText!,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                          color: AppColors.depoAccent,
+                          fontSize: 9,
+                          fontWeight: FontWeight.w500)),
+                ),
             ],
           ),
         ),

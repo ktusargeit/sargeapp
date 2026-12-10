@@ -106,6 +106,10 @@ class DepoItem {
   final DateTime? createdAt;
   final DateTime? updatedAt;
   final String? createdBy;
+  final String? workshopArea;
+  final String? usedByUid;
+  final String? usedByName;
+  final String? usedLocation;
 
   const DepoItem({
     required this.id,
@@ -131,6 +135,10 @@ class DepoItem {
     this.createdAt,
     this.updatedAt,
     this.createdBy,
+    this.workshopArea,
+    this.usedByUid,
+    this.usedByName,
+    this.usedLocation,
   });
 
   factory DepoItem.fromDoc(DocumentSnapshot<Map<String, dynamic>> doc) {
@@ -159,8 +167,36 @@ class DepoItem {
       createdAt: (data['createdAt'] as Timestamp?)?.toDate(),
       updatedAt: (data['updatedAt'] as Timestamp?)?.toDate(),
       createdBy: data['createdBy'] as String?,
+      workshopArea: data['workshopArea'] as String?,
+      usedByUid: data['usedByUid'] as String?,
+      usedByName: data['usedByName'] as String?,
+      usedLocation: data['usedLocation'] as String?,
     );
   }
+
+  bool get isInUse => statusLabel == 'Kullanımda';
+
+  /// Location text for display (adds the workshop sub-area when present).
+  String? get locationDisplay {
+    final loc = locationName;
+    if (loc == null || loc.isEmpty) return null;
+    final w = workshopArea;
+    if (w != null && w.isNotEmpty) return '$loc - $w';
+    return loc;
+  }
+
+  /// 'Kullanımda — Ad (Konum)' text, or null when nobody is using the item.
+  String? get inUseText {
+    if (!isInUse) return null;
+    final who = (usedByName == null || usedByName!.isEmpty) ? null : usedByName;
+    if (who == null) return 'Kullanımda';
+    final loc = (usedLocation == null || usedLocation!.isEmpty) ? '' : ' ($usedLocation)';
+    return 'Kullanımda — $who$loc';
+  }
+
+  /// One of [kInventoryCategories]: the stored category when valid, else
+  /// auto-classified from the item name.
+  String get effectiveCategory => resolveInventoryCategory(categoryName, name);
 
   String get statusLabel {
     switch (status.toLowerCase()) {
@@ -232,4 +268,70 @@ class DepoLocation {
       createdAt: (data['createdAt'] as Timestamp?)?.toDate(),
     );
   }
+}
+
+
+/// The only 4 item categories.
+const List<String> kInventoryCategories = ['Mekanik', 'Elektronik', 'Üretim', 'Diğer'];
+
+/// Virtual location option and its sub-areas.
+const String kWorkshopLocationName = 'Atölye';
+const String kWorkshopLocationId = 'workshop';
+const List<String> kWorkshopAreas = ['Hukuk Atölye', 'Otopark Atölye'];
+
+const _mekanikKeywords = [
+  'ban-co', 'darbe', 'degobaj', 'dekupaj', 'hitachi', 'mini t', 'taşlama',
+  'polis', 'polisaj', 'matkap', 'matkab', 'tornavida', 'testere', 'anahtar',
+  'pense', 'civata', 'somun', 'vida', 'sıcak hava', 'spiral', 'sprial',
+  'araba', 'converter', 'şarjlı',
+];
+const _elektronikKeywords = [
+  'havya', 'sensör', 'sendor', 'arduino', 'esp', 'stm', 'kablo', 'motor',
+  'pil', 'multimetre', 'lehim', 'direnç', 'diyot', 'dioyat', 'elektronik',
+  'pin soket', 'pin', 'yan keski', 'jumper',
+];
+const _uretimKeywords = [
+  'filament', 'pla', 'abs', 'petg', '3d', 'epoksi', 'yapıştırıcı', 'silikon',
+  'boya', 'sprey', 'zımpara', 'reçine', 'kalıp',
+];
+
+String _foldTr(String s) {
+  return s
+      .replaceAll('İ', 'i')
+      .replaceAll('I', 'ı')
+      .toLowerCase()
+      .replaceAll('ç', 'c')
+      .replaceAll('ş', 's')
+      .replaceAll('ğ', 'g')
+      .replaceAll('ı', 'i')
+      .replaceAll('ö', 'o')
+      .replaceAll('ü', 'u');
+}
+
+bool _matchesKeyword(String foldedName, String keyword) {
+  final k = _foldTr(keyword);
+  if (k.length > 3) return foldedName.contains(k);
+  // Short keywords (esp, stm, pla, abs, pil, 3d...) must start a word to
+  // avoid accidental hits inside unrelated words.
+  return RegExp('(^|[^a-z0-9])${RegExp.escape(k)}').hasMatch(foldedName);
+}
+
+/// Keyword based classification by product name.
+String classifyInventoryCategory(String name) {
+  final n = _foldTr(name);
+  if (_mekanikKeywords.any((k) => _matchesKeyword(n, k))) return 'Mekanik';
+  if (_elektronikKeywords.any((k) => _matchesKeyword(n, k))) return 'Elektronik';
+  if (_uretimKeywords.any((k) => _matchesKeyword(n, k))) return 'Üretim';
+  return 'Diğer';
+}
+
+/// Stored category if it is one of the 4 valid ones, otherwise auto-classify.
+String resolveInventoryCategory(String? stored, String name) {
+  final s = stored?.trim().toLowerCase();
+  if (s != null && s.isNotEmpty) {
+    for (final c in kInventoryCategories) {
+      if (_foldTr(c) == _foldTr(s)) return c;
+    }
+  }
+  return classifyInventoryCategory(name);
 }

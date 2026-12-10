@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/constants/app_constants.dart';
 import '../../../core/providers/auth_providers.dart';
+import '../../../core/permissions/permission_system.dart';
 import '../../../core/utils/operation_feedback.dart';
 import '../../../core/widgets/safe_network_image.dart';
 import '../models/depo_models.dart';
@@ -152,12 +153,99 @@ void _showFullScreenImage(BuildContext context, String url) {
   );
 }
 
-class _ItemDetailView extends StatelessWidget {
+class _ItemDetailView extends ConsumerWidget {
   final DepoItem item;
   const _ItemDetailView({required this.item});
 
+  Future<void> _startUsing(BuildContext context, WidgetRef ref) async {
+    final user = ref.read(currentAppUserProvider).valueOrNull;
+    if (user == null) return;
+    final selected = await showModalBottomSheet<Map<String, String>>(
+      context: context,
+      backgroundColor: AppColors.surface,
+      isScrollControlled: true,
+      builder: (_) => const LocationPickerSheet(),
+    );
+    if (selected == null || !context.mounted) return;
+    final location = selected['workshop'] ?? selected['name'] ?? '';
+    await runOperationWithFeedback(
+      context: context,
+      loadingMessage: 'Kaydediliyor...',
+      successMessage: 'Kullanıma alındı.',
+      operation: () => ref.read(depoRepositoryProvider).startUsing(
+            item.id,
+            uid: user.uid,
+            userName: user.displayName,
+            location: location,
+          ),
+    );
+  }
+
+  Future<void> _endUsing(
+      BuildContext context, WidgetRef ref, String uid, bool isManager) async {
+    await runOperationWithFeedback(
+      context: context,
+      loadingMessage: 'Kaydediliyor...',
+      successMessage: 'Kullanım bitirildi.',
+      operation: () => ref.read(depoRepositoryProvider).endUsing(
+            item.id,
+            uid: uid,
+            isManager: isManager,
+          ),
+    );
+  }
+
+  Widget _usageSection(BuildContext context, WidgetRef ref) {
+    final user = ref.watch(currentAppUserProvider).valueOrNull;
+    final isManager =
+        ref.watch(currentUserCanProvider(Permissions.viewAdminPanel)) ||
+            ref.watch(isAdminProvider);
+    if (user == null) return const SizedBox.shrink();
+    final inUse = item.isInUse;
+    final isMine = inUse && item.usedByUid != null && item.usedByUid == user.uid;
+    final canEnd = inUse && (isMine || isManager);
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (inUse)
+          Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: AppColors.depoAccent.withValues(alpha: 0.12),
+              borderRadius: BorderRadius.circular(AppConstants.radiusMd),
+              border: Border.all(
+                  color: AppColors.depoAccent.withValues(alpha: 0.4)),
+            ),
+            child: Text(item.inUseText ?? 'Kullanımda',
+                style: const TextStyle(
+                    color: AppColors.depoAccent,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600)),
+          ),
+        if (inUse) const SizedBox(height: 8),
+        if (!inUse && item.statusLabel == 'Mevcut')
+          ElevatedButton.icon(
+            onPressed: () => _startUsing(context, ref),
+            icon: const Icon(Icons.play_arrow),
+            label: const Text('Kullanıyorum'),
+            style: ElevatedButton.styleFrom(
+                backgroundColor: AppColors.depoAccent),
+          ),
+        if (canEnd)
+          ElevatedButton.icon(
+            onPressed: () => _endUsing(context, ref, user.uid, isManager),
+            icon: const Icon(Icons.stop),
+            label: const Text('Kullanımı Bitir'),
+            style: ElevatedButton.styleFrom(
+                backgroundColor: AppColors.depoAccent),
+          ),
+      ],
+    );
+  }
+
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     return ListView(
       padding: const EdgeInsets.all(AppConstants.spacingMd),
       children: [
@@ -233,6 +321,8 @@ class _ItemDetailView extends StatelessWidget {
               style: TextStyle(
                   color: AppColors.textSecondary, fontSize: 14, height: 1.5)),
         ],
+        const SizedBox(height: 12),
+        _usageSection(context, ref),
         const SizedBox(height: 20),
         // Details
         _SectionCard(title: 'ÜRÜN BİLGİLERİ', children: [
@@ -240,12 +330,12 @@ class _ItemDetailView extends StatelessWidget {
           _InfoRow(label: 'Marka', value: item.brand ?? '—'),
           _InfoRow(label: 'Model', value: item.model ?? '—'),
           _InfoRow(label: 'Adet', value: '${item.quantity ?? 0}'),
-          if (item.categoryName != null)
-            _InfoRow(label: 'Kategori', value: item.categoryName!),
+          _InfoRow(label: 'Kategori', value: item.effectiveCategory),
         ]),
         const SizedBox(height: AppConstants.spacingLg),
         _SectionCard(title: 'LOKASYON', children: [
           _InfoRow(label: 'Lokasyon', value: item.locationName ?? '—'),
+          _InfoRow(label: 'Atölye', value: item.workshopArea ?? '—'),
           _InfoRow(label: 'Raf', value: item.shelfName ?? '—'),
           _InfoRow(label: 'Çekmece', value: item.drawerName ?? '—'),
         ]),

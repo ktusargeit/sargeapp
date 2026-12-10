@@ -155,6 +155,58 @@ class DepoRepository {
     await _firestore.collection('depo_urunler').doc(id).update(data);
   }
 
+  /// Marks [itemId] as in use by [uid] at [location]. Status becomes 'inUse'.
+  Future<void> startUsing(String itemId,
+      {required String uid,
+      required String userName,
+      required String location}) async {
+    final ref = _firestore.collection('depo_urunler').doc(itemId);
+    await _firestore.runTransaction((tx) async {
+      final snap = await tx.get(ref);
+      final item = DepoItem.fromDoc(snap);
+      if (item.isInUse && item.usedByUid != null && item.usedByUid != uid) {
+        throw Exception(
+            'Bu eşya şu an ${item.usedByName ?? 'başka bir üye'} tarafından kullanılıyor.');
+      }
+      tx.update(ref, {
+        'status': 'inUse',
+        'usedByUid': uid,
+        'usedByName': userName,
+        'usedLocation': location,
+        'usedAt': FieldValue.serverTimestamp(),
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
+    });
+  }
+
+  /// Ends usage: status goes back to 'available' and usage info is cleared.
+  /// Only the member who started using the item or a manager (admin panel)
+  /// may end usage.
+  Future<void> endUsing(
+    String itemId, {
+    required String uid,
+    bool isManager = false,
+  }) async {
+    final ref = _firestore.collection('depo_urunler').doc(itemId);
+    await _firestore.runTransaction((tx) async {
+      final snap = await tx.get(ref);
+      final item = DepoItem.fromDoc(snap);
+      final isOwner = item.usedByUid != null && item.usedByUid == uid;
+      if (!isOwner && !isManager) {
+        throw Exception(
+            'Bu eşyanın kullanımını yalnızca kullanan üye veya yönetici bitirebilir.');
+      }
+      tx.update(ref, {
+        'status': 'available',
+        'usedByUid': FieldValue.delete(),
+        'usedByName': FieldValue.delete(),
+        'usedLocation': FieldValue.delete(),
+        'usedAt': FieldValue.delete(),
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
+    });
+  }
+
   Future<void> deleteItem(String id) async {
     await _firestore.collection('depo_urunler').doc(id).delete();
   }

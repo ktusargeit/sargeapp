@@ -1,3 +1,4 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:sarge_depo_app/core/utils/snackbar_utils.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -12,17 +13,6 @@ import '../../../core/widgets/platform_image.dart';
 import '../../../core/widgets/app_icon_button.dart';
 import '../models/depo_models.dart';
 import '../providers/depo_providers.dart';
-
-const _defaultCategories = [
-  {'id': 'std_elektronik', 'name': 'Elektronik Malzeme'},
-  {'id': 'std_mekanik', 'name': 'Mekanik Malzeme'},
-  {'id': 'std_sarf', 'name': 'Sarf Malzeme'},
-  {'id': 'std_el_aletleri', 'name': 'El Aletleri ve Ekipman'},
-  {'id': 'std_donanim', 'name': 'Donanım ve Sensörler'},
-  {'id': 'std_3d_filament', 'name': '3D Baskı ve Filament'},
-  {'id': 'std_kimyasal', 'name': 'Kimyasal ve Yapıştırıcılar'},
-  {'id': 'std_diger', 'name': 'Diğer'},
-];
 
 String _translateStatus(String labelOrId) {
   switch (labelOrId.toLowerCase()) {
@@ -76,7 +66,7 @@ class _InventoryAddScreenState extends ConsumerState<InventoryAddScreen> {
 
   String? _selectedTeamId;
   String? _selectedUnitId;
-  String? _selectedCategoryId;
+  String? _selectedCategory;
   String _selectedStatus = 'available';
   PickedImage? _pickedImage;
   bool _loading = false;
@@ -85,6 +75,7 @@ class _InventoryAddScreenState extends ConsumerState<InventoryAddScreen> {
   // Stage 2: Location info
   String? _selectedLocationId;
   String? _selectedLocationName;
+  String? _selectedWorkshopArea;
   String? _selectedLocationCategoryId;
   String? _selectedLocationCategoryName;
   late final TextEditingController _shelfCtrl = TextEditingController();
@@ -117,21 +108,12 @@ class _InventoryAddScreenState extends ConsumerState<InventoryAddScreen> {
           _quantityCtrl.text = (data['quantity'] as num?)?.toString() ?? '';
           _selectedTeamId = data['teamId'] as String?;
           _selectedUnitId = data['unitId'] as String?;
-          final loadedCatId = data['categoryId'] as String?;
-          final loadedCatName = data['categoryName'] as String?;
-          if (loadedCatId != null && loadedCatId.isNotEmpty) {
-            _selectedCategoryId = loadedCatId;
-          } else if (loadedCatName != null) {
-            final matched = _defaultCategories
-                .where((c) => c['name'] == loadedCatName)
-                .firstOrNull;
-            if (matched != null) {
-              _selectedCategoryId = matched['id'];
-            }
-          }
+          _selectedCategory = resolveInventoryCategory(
+              data['categoryName'] as String?, _nameCtrl.text);
           _selectedStatus = data['status'] as String? ?? 'available';
           _selectedLocationId = data['locationId'] as String?;
           _selectedLocationName = data['locationName'] as String?;
+          _selectedWorkshopArea = data['workshopArea'] as String?;
           _selectedLocationCategoryId = data['locationCategoryId'] as String?;
           _selectedLocationCategoryName =
               data['locationCategoryName'] as String?;
@@ -171,8 +153,10 @@ class _InventoryAddScreenState extends ConsumerState<InventoryAddScreen> {
       context: context,
       backgroundColor: AppColors.surface,
       isScrollControlled: true,
-      builder: (ctx) =>
-          _LocationPickerSheet(categoryId: _selectedLocationCategoryId),
+      builder: (ctx) => LocationPickerSheet(
+        categoryId: _selectedLocationCategoryId,
+        includeWorkshop: false,
+      ),
     );
     if (selected != null) {
       setState(() {
@@ -208,22 +192,8 @@ class _InventoryAddScreenState extends ConsumerState<InventoryAddScreen> {
     try {
       final user = ref.read(authStateProvider).valueOrNull;
       final repo = ref.read(depoRepositoryProvider);
-      String? categoryName;
-      if (_selectedCategoryId != null) {
-        final stdMatch = _defaultCategories
-            .where((c) => c['id'] == _selectedCategoryId)
-            .firstOrNull;
-        if (stdMatch != null) {
-          categoryName = stdMatch['name'];
-        } else {
-          final catDoc = await ref
-              .read(firestoreProvider)
-              .collection('inventory_categories')
-              .doc(_selectedCategoryId)
-              .get();
-          categoryName = catDoc.data()?['name'] as String?;
-        }
-      }
+      final categoryName = _selectedCategory ??
+          classifyInventoryCategory(_nameCtrl.text.trim());
 
       final data = <String, dynamic>{
         'name': _nameCtrl.text.trim(),
@@ -231,7 +201,7 @@ class _InventoryAddScreenState extends ConsumerState<InventoryAddScreen> {
             _descCtrl.text.trim().isEmpty ? null : _descCtrl.text.trim(),
         'teamId': _selectedTeamId,
         'unitId': _selectedUnitId,
-        'categoryId': _selectedCategoryId,
+        'categoryId': null,
         'categoryName': categoryName,
         'serialNumber':
             _serialCtrl.text.trim().isEmpty ? null : _serialCtrl.text.trim(),
@@ -241,6 +211,7 @@ class _InventoryAddScreenState extends ConsumerState<InventoryAddScreen> {
         'status': _selectedStatus,
         'locationId': _selectedLocationId,
         'locationName': _selectedLocationName,
+        'workshopArea': _selectedWorkshopArea,
         'locationCategoryId': _selectedLocationCategoryId,
         'locationCategoryName': _selectedLocationCategoryName,
         'shelfName':
@@ -251,6 +222,12 @@ class _InventoryAddScreenState extends ConsumerState<InventoryAddScreen> {
 
       if (widget.editItemId == null) {
         data['createdBy'] = user?.uid;
+      } else if (_translateStatus(_selectedStatus) != 'Kullan\u0131mda') {
+        // Manually moved out of 'in use': clear usage info.
+        data['usedByUid'] = FieldValue.delete();
+        data['usedByName'] = FieldValue.delete();
+        data['usedLocation'] = FieldValue.delete();
+        data['usedAt'] = FieldValue.delete();
       }
 
       if (widget.editItemId != null) {
@@ -302,7 +279,6 @@ class _InventoryAddScreenState extends ConsumerState<InventoryAddScreen> {
     final statusesAsync = ref.watch(inventoryStatusesProvider);
     final teamsAsync = ref.watch(teamListProvider);
     final unitsAsync = ref.watch(unitsByTeamProvider(_selectedTeamId));
-    final categoriesAsync = ref.watch(inventoryCategoriesProvider);
 
     return Scaffold(
       backgroundColor: AppColors.background,
@@ -524,7 +500,6 @@ class _InventoryAddScreenState extends ConsumerState<InventoryAddScreen> {
                               onChanged: (v) => setState(() {
                                 _selectedTeamId = v;
                                 _selectedUnitId = null;
-                                _selectedCategoryId = null;
                               }),
                             ),
                             loading: () => const CircularProgressIndicator(),
@@ -549,59 +524,26 @@ class _InventoryAddScreenState extends ConsumerState<InventoryAddScreen> {
                                 ],
                                 onChanged: (v) => setState(() {
                                   _selectedUnitId = v;
-                                  _selectedCategoryId = null;
-                                }),
+                                  }),
                               ),
                               loading: () => const CircularProgressIndicator(),
                               error: (e, _) => Text('Hata: $e'),
                             ),
                           const SizedBox(height: 12),
-                          // Category dropdown (Standard categories + custom categories)
-                          categoriesAsync.when(
-                            data: (cats) {
-                              final filtered = cats
-                                  .where((c) =>
-                                      c.teamId == _selectedTeamId &&
-                                      c.unitId == _selectedUnitId)
-                                  .toList();
-
-                              final dropdownItems = <DropdownMenuItem<String>>[
-                                const DropdownMenuItem(
-                                    value: null, child: Text('— Kategori Seçin —')),
-                                ..._defaultCategories.map((c) => DropdownMenuItem(
-                                      value: c['id'],
-                                      child: Text(c['name']!),
-                                    )),
-                                ...filtered
-                                    .where((c) => !_defaultCategories
-                                        .any((d) => d['name'] == c.name))
-                                    .map((c) => DropdownMenuItem(
-                                        value: c.id, child: Text(c.name))),
-                              ];
-
-                              final allValidIds = [
-                                ..._defaultCategories.map((c) => c['id']),
-                                ...filtered.map((c) => c.id),
-                              ];
-
-                              final effectiveValue = (_selectedCategoryId != null &&
-                                      allValidIds.contains(_selectedCategoryId))
-                                  ? _selectedCategoryId
-                                  : null;
-
-                              return DropdownButtonFormField<String>(
-                                initialValue: effectiveValue,
-                                dropdownColor: AppColors.surface2,
-                                style: TextStyle(color: AppColors.textPrimary),
-                                decoration: const InputDecoration(
-                                    labelText: 'Kategori'),
-                                items: dropdownItems,
-                                onChanged: (v) =>
-                                    setState(() => _selectedCategoryId = v),
-                              );
-                            },
-                            loading: () => const CircularProgressIndicator(),
-                            error: (e, _) => Text('Hata: $e'),
+                          // Category dropdown (4 fixed categories)
+                          DropdownButtonFormField<String>(
+                            initialValue: _selectedCategory,
+                            dropdownColor: AppColors.surface2,
+                            style: TextStyle(color: AppColors.textPrimary),
+                            decoration:
+                                const InputDecoration(labelText: 'Kategori'),
+                            hint: const Text('Otomatik (ürün adına göre)'),
+                            items: kInventoryCategories
+                                .map((c) =>
+                                    DropdownMenuItem(value: c, child: Text(c)))
+                                .toList(),
+                            onChanged: (v) =>
+                                setState(() => _selectedCategory = v),
                           ),
                           const SizedBox(height: 12),
                           Row(
@@ -720,6 +662,29 @@ class _InventoryAddScreenState extends ConsumerState<InventoryAddScreen> {
                             ),
                           ),
                           const SizedBox(height: 12),
+                          // Workshop (Atölye) dropdown
+                          DropdownButtonFormField<String>(
+                            initialValue: kWorkshopAreas
+                                    .contains(_selectedWorkshopArea)
+                                ? _selectedWorkshopArea
+                                : null,
+                            dropdownColor: AppColors.surface2,
+                            style: TextStyle(color: AppColors.textPrimary),
+                            decoration: const InputDecoration(
+                              labelText: 'Atölye',
+                            ),
+                            items: [
+                              const DropdownMenuItem<String>(
+                                  value: null, child: Text('—')),
+                              ...kWorkshopAreas.map((a) => DropdownMenuItem(
+                                    value: a,
+                                    child: Text(a),
+                                  )),
+                            ],
+                            onChanged: (v) =>
+                                setState(() => _selectedWorkshopArea = v),
+                          ),
+                          const SizedBox(height: 12),
                           // Shelf
                           TextFormField(
                             controller: _shelfCtrl,
@@ -832,16 +797,21 @@ class _InventoryAddScreenState extends ConsumerState<InventoryAddScreen> {
 }
 
 /// Standalone ConsumerStatefulWidget for the "Lokasyon Seç" bottom sheet.
-class _LocationPickerSheet extends ConsumerStatefulWidget {
+class LocationPickerSheet extends ConsumerStatefulWidget {
   final String? categoryId;
-  const _LocationPickerSheet({this.categoryId});
+  final bool includeWorkshop;
+  const LocationPickerSheet({
+    super.key,
+    this.categoryId,
+    this.includeWorkshop = true,
+  });
 
   @override
-  ConsumerState<_LocationPickerSheet> createState() =>
-      _LocationPickerSheetState();
+  ConsumerState<LocationPickerSheet> createState() =>
+      LocationPickerSheetState();
 }
 
-class _LocationPickerSheetState extends ConsumerState<_LocationPickerSheet> {
+class LocationPickerSheetState extends ConsumerState<LocationPickerSheet> {
   Future<void> _addLocation() async {
     final nameCtrl = TextEditingController();
     final name = await showDialog<String>(
@@ -992,12 +962,26 @@ class _LocationPickerSheetState extends ConsumerState<_LocationPickerSheet> {
               ),
               child: locationsAsync.when(
                 data: (locations) {
-                  final filtered = widget.categoryId == null
+                  // A real location already called 'Atölye' is replaced by the
+                  // virtual option (which has Hukuk / Otopark sub-choices).
+                  final base = widget.categoryId == null
                       ? locations
                       : locations
                           .where((l) => l.categoryId == widget.categoryId)
                           .toList();
-                  if (filtered.isEmpty) {
+                  final filtered = widget.includeWorkshop
+                      ? base
+                          .where((l) =>
+                              l.name.trim().toLowerCase() != 'atölye')
+                          .toList()
+                      : base;
+                  final cats = ref.watch(locationCategoriesProvider).valueOrNull;
+                  final showWorkshop = widget.includeWorkshop &&
+                      (widget.categoryId == null ||
+                          (cats ?? const <LocationCategory>[]).any((c) =>
+                              c.id == widget.categoryId &&
+                              c.name.trim().toLowerCase() == 'atölye'));
+                  if (filtered.isEmpty && !showWorkshop) {
                     return Padding(
                       padding: const EdgeInsets.all(24),
                       child: Text('Bu kategoride lokasyon bulunamadı.',
@@ -1006,11 +990,30 @@ class _LocationPickerSheetState extends ConsumerState<_LocationPickerSheet> {
                   }
                   return ListView.separated(
                     shrinkWrap: true,
-                    itemCount: filtered.length,
+                    itemCount: filtered.length + (showWorkshop ? 1 : 0),
                     separatorBuilder: (_, __) =>
                         Divider(height: 1, color: AppColors.border),
                     itemBuilder: (_, i) {
-                      final loc = filtered[i];
+                      if (showWorkshop && i == 0) {
+                        return ListTile(
+                          leading: const Icon(Icons.handyman_outlined,
+                              color: AppColors.depoAccent),
+                          title: Text(kWorkshopLocationName,
+                              style: TextStyle(color: AppColors.textPrimary)),
+                          trailing: Icon(Icons.chevron_right,
+                              color: AppColors.textSecondary),
+                          onTap: () async {
+                            final area = await showWorkshopAreaPicker(context);
+                            if (area == null || !context.mounted) return;
+                            Navigator.pop(context, {
+                              'id': kWorkshopLocationId,
+                              'name': kWorkshopLocationName,
+                              'workshop': area,
+                            });
+                          },
+                        );
+                      }
+                      final loc = filtered[i - (showWorkshop ? 1 : 0)];
                       return ListTile(
                         leading: const Icon(Icons.location_on_outlined,
                             color: AppColors.depoAccent),
@@ -1059,4 +1062,24 @@ class _LocationPickerSheetState extends ConsumerState<_LocationPickerSheet> {
       ),
     );
   }
+}
+
+/// Asks which workshop (Hukuk / Otopark) is meant. Returns null if dismissed.
+Future<String?> showWorkshopAreaPicker(BuildContext context) {
+  return showDialog<String>(
+    context: context,
+    builder: (ctx) => SimpleDialog(
+      backgroundColor: AppColors.surface,
+      title: Text('Atölye Seçin',
+          style: TextStyle(color: AppColors.textPrimary)),
+      children: [
+        for (final a in kWorkshopAreas)
+          SimpleDialogOption(
+            onPressed: () => Navigator.pop(ctx, a),
+            child: Text(a,
+                style: TextStyle(color: AppColors.textPrimary, fontSize: 15)),
+          ),
+      ],
+    ),
+  );
 }

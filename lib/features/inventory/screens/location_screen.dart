@@ -57,6 +57,21 @@ class LocationScreen extends ConsumerWidget {
                         TextStyle(color: AppColors.textSecondary, fontSize: 12),
                   ),
                 ),
+              Card(
+                color: AppColors.surface,
+                child: ListTile(
+                  dense: true,
+                  leading: const Icon(Icons.handyman_outlined,
+                      color: AppColors.depoAccent, size: 20),
+                  title: Text(kWorkshopLocationName,
+                      style: TextStyle(
+                          color: AppColors.textPrimary,
+                          fontWeight: FontWeight.w700)),
+                  subtitle: Text(kWorkshopAreas.join(' • '),
+                      style: TextStyle(
+                          color: AppColors.textSecondary, fontSize: 12)),
+                ),
+              ),
               ..._categorySections(
                   context, ref, categories, locations, canManage),
             ],

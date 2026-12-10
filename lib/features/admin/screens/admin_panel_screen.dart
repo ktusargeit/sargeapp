@@ -4,6 +4,7 @@ import '../../../core/theme/app_colors.dart';
 import '../admin_permissions.dart';
 import '../widgets/admin_applications_tab.dart';
 import '../widgets/admin_approvals_tab.dart';
+import '../widgets/admin_inventory_usage_tab.dart';
 import '../widgets/admin_members_tab.dart';
 import '../widgets/admin_team_unit_tab.dart';
 import 'role_permission_screen.dart';
@@ -45,7 +46,7 @@ class _AdminPanelScreenState extends ConsumerState<AdminPanelScreen> {
         backgroundColor: AppColors.surface,
       ),
       body: DefaultTabController(
-        length: 5,
+        length: 6,
         child: Column(
           children: [
             TabBar(
@@ -60,6 +61,7 @@ class _AdminPanelScreenState extends ConsumerState<AdminPanelScreen> {
                 Tab(text: 'Başvurular'),
                 Tab(text: 'Kayıt Onayları'),
                 Tab(text: 'Yetkiler'),
+                Tab(text: 'Malzeme Kullanımı'),
               ],
             ),
             const Expanded(
@@ -70,6 +72,7 @@ class _AdminPanelScreenState extends ConsumerState<AdminPanelScreen> {
                   AdminApplicationsTab(),
                   AdminApprovalsTab(),
                   RolePermissionScreen(),
+                  AdminInventoryUsageTab(),
                 ],
               ),
             ),
