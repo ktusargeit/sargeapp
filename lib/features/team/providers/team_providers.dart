@@ -257,6 +257,61 @@ class TeamRepository {
   Future<void> updateReportStatus(String id, String status) async {
     await _firestore.collection('reports').doc(id).update({'status': status});
   }
+
+  /// Atomically approves a team membership application: adds the applicant to
+  /// `teams/{teamId}.memberIds`, adds `teamId` to `users/{applicantUid}.teamIds`,
+  /// and marks `teamApplications/{applicationId}` as `approved`.
+  Future<void> approveTeamApplication({
+    required String applicationId,
+    String? teamId,
+    String? applicantUid,
+    String? reviewerUid,
+  }) async {
+    final batch = _firestore.batch();
+    if (teamId != null &&
+        teamId.isNotEmpty &&
+        applicantUid != null &&
+        applicantUid.isNotEmpty) {
+      batch.update(
+        _firestore.collection('teams').doc(teamId),
+        {
+          'memberIds': FieldValue.arrayUnion([applicantUid]),
+        },
+      );
+      batch.update(
+        _firestore.collection('users').doc(applicantUid),
+        {
+          'teamIds': FieldValue.arrayUnion([teamId]),
+        },
+      );
+    }
+    batch.update(
+      _firestore.collection('teamApplications').doc(applicationId),
+      {
+        'status': 'approved',
+        if (reviewerUid != null && reviewerUid.isNotEmpty)
+          'reviewedBy': reviewerUid,
+        'reviewedAt': FieldValue.serverTimestamp(),
+      },
+    );
+    await batch.commit();
+  }
+
+  /// Marks a team membership application as `rejected`.
+  Future<void> rejectTeamApplication({
+    required String applicationId,
+    String? reviewerUid,
+  }) async {
+    await _firestore
+        .collection('teamApplications')
+        .doc(applicationId)
+        .update({
+      'status': 'rejected',
+      if (reviewerUid != null && reviewerUid.isNotEmpty)
+        'reviewedBy': reviewerUid,
+      'reviewedAt': FieldValue.serverTimestamp(),
+    });
+  }
 }
 
 /// Stream of all units with teamId.

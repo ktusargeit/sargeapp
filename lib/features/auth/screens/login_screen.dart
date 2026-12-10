@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/constants/app_constants.dart';
+import '../../../core/models/app_user.dart';
 import '../../../core/providers/auth_providers.dart';
 
 class LoginScreen extends ConsumerStatefulWidget {
@@ -44,6 +45,18 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
       await _awaitAuthUserAndProfile();
       if (mounted) {
         final user = ref.read(currentAppUserProvider).valueOrNull;
+        if (user != null && user.isSuspended) {
+          await ref.read(authControllerProvider).signOut();
+          if (!mounted) return;
+          TopSnackBar.showSnackBar(
+            context,
+            SnackBar(
+              content: Text(AppUser.buildSuspendedMessage(user.suspendedReason)),
+              backgroundColor: AppColors.error,
+            ),
+          );
+          return;
+        }
         if (user != null && user.needsApproval) {
           context.go('/pending-approval');
         } else {
@@ -56,6 +69,14 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
         context,
         SnackBar(
             content: Text(_mapAuthError(e)), backgroundColor: AppColors.error),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      TopSnackBar.showSnackBar(
+        context,
+        SnackBar(
+            content: Text('Giriş başarısız: $e'),
+            backgroundColor: AppColors.error),
       );
     } finally {
       if (mounted) setState(() => _loading = false);
@@ -86,6 +107,10 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
         return 'Geçersiz e-posta adresi.';
       case 'user-disabled':
         return 'Bu hesap devre dışı bırakılmış.';
+      case 'account-suspended':
+        return e.message ?? AppUser.buildSuspendedMessage();
+      case 'account-deleted':
+        return e.message ?? 'Bu hesap silinmiştir veya sistemde kayıtlı değildir.';
       case 'too-many-requests':
         return 'Çok fazla deneme yapıldı. Lütfen daha sonra tekrar deneyin.';
       default:

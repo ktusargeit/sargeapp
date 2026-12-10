@@ -7,185 +7,235 @@ service cloud.firestore {
       return request.auth != null;
     }
 
+    function isSuspended() {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('isSuspended', false) == true;
+    }
+
+    function isNotSuspended() {
+      return !isSuspended();
+    }
+
+    function hasUserDoc() {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+
+    function isActiveUser() {
+      return hasUserDoc() && isNotSuspended();
+    }
+
+    function currentUserRole() {
+      return isActiveUser()
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        ? get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('role', 'member')
+        : 'member';
+    }
+
+    function isApplicationReviewer() {
+      return isActiveUser()
+        && currentUserRole() in ['admin', 'board_president', 'board_vice_president', 'board_member'];
+    }
+
+    function isTeamCaptain(teamId) {
+      return isActiveUser()
+        && teamId is string
+        && teamId.size() > 0
+        && exists(/databases/$(database)/documents/teams/$(teamId))
+        && get(/databases/$(database)/documents/teams/$(teamId)).data.get('leadUid', '') == request.auth.uid;
+    }
+
     // ---------- USERS ----------
+    // Suspended users may ONLY read their own user document so the client can
+    // detect `isSuspended == true` and block/sign them out cleanly. They cannot
+    // read other users or write/update any user document (including their own).
     match /users/{uid} {
-      allow read: if true;
-      allow create, update, delete: if isSignedIn();
+      allow read: if (isSignedIn() && request.auth.uid == uid) || isNotSuspended();
+      allow create: if (isSignedIn() && request.auth.uid == uid) || isActiveUser();
+      allow update, delete: if isActiveUser();
     }
 
     // ---------- TEAM APPLICATIONS ----------
     match /teamApplications/{id} {
-      allow read: if true;
-      allow write: if isSignedIn();
+      allow read: if isNotSuspended();
+      allow create: if isActiveUser()
+        && request.resource.data.get('applicantUid', '') == request.auth.uid;
+      allow update: if isApplicationReviewer()
+        || (isTeamCaptain(resource.data.get('teamId', ''))
+            && request.resource.data.get('teamId', '') == resource.data.get('teamId', '')
+            && request.resource.data.get('applicantUid', '') == resource.data.get('applicantUid', ''));
+      allow delete: if isApplicationReviewer()
+        || isTeamCaptain(resource.data.get('teamId', ''));
     }
 
     // ---------- ROLE PERMISSIONS ----------
     match /role_permissions/{role} {
-      allow read: if true;
-      allow write: if isSignedIn();
+      allow read: if isNotSuspended();
+      allow write: if isActiveUser();
     }
 
     // ---------- TEAMS ----------
     match /teams/{id} {
-      allow read: if true;
-      allow write: if isSignedIn();
+      allow read: if isNotSuspended();
+      allow write: if isActiveUser();
     }
 
     // ---------- UNITS ----------
     match /units/{id} {
-      allow read: if true;
-      allow write: if isSignedIn();
+      allow read: if isNotSuspended();
+      allow write: if isActiveUser();
     }
 
     // ---------- TASKS ----------
     match /tasks/{id} {
-      allow read: if true;
-      allow write: if isSignedIn();
+      allow read: if isNotSuspended();
+      allow write: if isActiveUser();
 
       match /comments/{commentId} {
-        allow read: if true;
-        allow write: if isSignedIn();
+        allow read: if isNotSuspended();
+        allow write: if isActiveUser();
       }
     }
 
     // ---------- NOTIFICATIONS ----------
     match /notifications/{id} {
-      allow read: if true;
-      allow write: if isSignedIn();
+      allow read: if isNotSuspended();
+      allow write: if isActiveUser();
     }
 
     // ---------- POINTS HISTORY ----------
     match /points_history/{id} {
-      allow read: if true;
-      allow write: if isSignedIn();
+      allow read: if isNotSuspended();
+      allow write: if isActiveUser();
     }
 
     // ---------- WEEKLY LEADERBOARD ARCHIVE + META ----------
     match /weekly_leaderboard_archive/{id} {
-      allow read: if true;
-      allow write: if isSignedIn();
+      allow read: if isNotSuspended();
+      allow write: if isActiveUser();
     }
 
     match /weekly_meta/{id} {
-      allow read: if true;
-      allow write: if isSignedIn();
+      allow read: if isNotSuspended();
+      allow write: if isActiveUser();
     }
 
     // ---------- ANNOUNCEMENTS ----------
     match /announcements/{id} {
-      allow read: if true;
-      allow write: if isSignedIn();
+      allow read: if isNotSuspended();
+      allow write: if isActiveUser();
 
       match /comments/{commentId} {
-        allow read: if true;
-        allow write: if isSignedIn();
+        allow read: if isNotSuspended();
+        allow write: if isActiveUser();
       }
     }
 
     // ---------- STORE ----------
     match /store_products/{id} {
-      allow read: if true;
-      allow write: if isSignedIn();
+      allow read: if isNotSuspended();
+      allow write: if isActiveUser();
     }
 
     match /orders/{id} {
-      allow read: if true;
-      allow write: if isSignedIn();
+      allow read: if isNotSuspended();
+      allow write: if isActiveUser();
     }
 
     match /store_meta/{id} {
-      allow read: if true;
-      allow write: if isSignedIn();
+      allow read: if isNotSuspended();
+      allow write: if isActiveUser();
     }
 
     // ---------- DEPO (inventory) ----------
     match /depo_lokasyonlar/{id} {
-      allow read: if true;
-      allow write: if isSignedIn();
+      allow read: if isNotSuspended();
+      allow write: if isActiveUser();
     }
 
     match /inventory_categories/{id} {
-      allow read: if true;
-      allow write: if isSignedIn();
+      allow read: if isNotSuspended();
+      allow write: if isActiveUser();
     }
 
     match /inventory_statuses/{id} {
-      allow read: if true;
-      allow write: if isSignedIn();
+      allow read: if isNotSuspended();
+      allow write: if isActiveUser();
     }
 
     match /depo_urunler/{id} {
-      allow read: if true;
-      allow write: if isSignedIn();
+      allow read: if isNotSuspended();
+      allow write: if isActiveUser();
     }
 
     // ---------- CLEANING ----------
     match /location_categories/{id} {
-      allow read: if true;
-      allow write: if isSignedIn();
+      allow read: if isNotSuspended();
+      allow write: if isActiveUser();
     }
 
     match /cleaning_rotation/{id} {
-      allow read: if true;
-      allow write: if isSignedIn();
+      allow read: if isNotSuspended();
+      allow write: if isActiveUser();
     }
 
     match /cleaning_meta/{id} {
-      allow read: if true;
-      allow write: if isSignedIn();
+      allow read: if isNotSuspended();
+      allow write: if isActiveUser();
     }
 
     match /cleaning_schedule/{id} {
-      allow read: if true;
-      allow write: if isSignedIn();
+      allow read: if isNotSuspended();
+      allow write: if isActiveUser();
     }
 
     match /locations_backup_pre_migration/{id} {
-      allow read: if true;
-      allow write: if isSignedIn();
+      allow read: if isNotSuspended();
+      allow write: if isActiveUser();
     }
 
     // ---------- ABOUT & CLUB INFO ----------
     match /aboutSections/{id} {
-      allow read: if true;
-      allow write: if isSignedIn();
+      allow read: if isNotSuspended();
+      allow write: if isActiveUser();
     }
 
     match /aboutMembers/{id} {
-      allow read: if true;
-      allow write: if isSignedIn();
+      allow read: if isNotSuspended();
+      allow write: if isActiveUser();
     }
 
     match /contact/{id} {
-      allow read: if true;
-      allow write: if isSignedIn();
+      allow read: if isNotSuspended();
+      allow write: if isActiveUser();
     }
 
     match /club_info/{id} {
-      allow read: if true;
-      allow write: if isSignedIn();
+      allow read: if isNotSuspended();
+      allow write: if isActiveUser();
     }
 
     match /honorary_members/{id} {
-      allow read: if true;
-      allow write: if isSignedIn();
+      allow read: if isNotSuspended();
+      allow write: if isActiveUser();
     }
 
     // ---------- REPORTS ----------
     match /reports/{id} {
-      allow read: if true;
-      allow write: if isSignedIn();
+      allow read: if isNotSuspended();
+      allow write: if isActiveUser();
     }
 
     // ---------- PRESENCE & TOKENS ----------
     match /presence/{uid} {
-      allow read: if true;
-      allow write: if isSignedIn();
+      allow read: if isNotSuspended();
+      allow write: if isActiveUser();
     }
 
     match /fcm_tokens/{uid} {
-      allow read: if true;
-      allow write: if isSignedIn();
+      allow read: if isNotSuspended();
+      allow write: if isActiveUser();
     }
   }
 }

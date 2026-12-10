@@ -21,6 +21,7 @@ import '../../features/reports/screens/workshop_fault_screen.dart';
 import '../../features/auth/screens/login_screen.dart';
 import '../../features/auth/screens/register_screen.dart';
 import '../../features/auth/screens/pending_approval_screen.dart';
+import '../../features/auth/screens/suspended_account_screen.dart';
 import '../../features/splash/screens/splash_screen.dart';
 import '../../settings/screens/settings_screen.dart';
 import '../../features/profile/screens/profile_screen.dart';
@@ -54,6 +55,11 @@ const _publicRoutes = {'/login', '/register', '/about', '/contact', '/splash'};
 /// approved by an admin yet. Reachable ONLY in that state, and it is the only
 /// non-public route an unapproved user is allowed to stay on.
 const String kPendingApprovalRoute = '/pending-approval';
+
+/// The blocked screen for signed-in users whose account has been suspended
+/// (`users/{uid}.isSuspended == true`). Reachable ONLY in that state; blocks
+/// all app routes and deep links until sign-out or admin reactivation.
+const String kSuspendedRoute = '/suspended';
 
 /// Routes that live inside the [ShellRoute] (i.e. the screens that render the
 /// bottom navigation bar). Used by [AppRouter.build]'s redirect to decide
@@ -119,7 +125,39 @@ class AppRouter {
         final appUserAsync = ref.read(currentAppUserProvider);
         final appUser = appUserAsync.valueOrNull;
         final hasProfile = appUser != null;
+        final isSuspended = hasProfile && appUser.isSuspended;
         final isUnapproved = hasProfile && appUser.needsApproval;
+
+        // Keep the user on the auth screen while signIn() is performing its
+        // live server-side suspension check so LoginScreen stays mounted and
+        // can display any error SnackBar without flashing /suspended or
+        // /dashboard first.
+        if (AuthController.signInCheckInProgress &&
+            (path == '/login' || path == '/register')) {
+          return null;
+        }
+
+        // ─── SUSPENDED ACCOUNT GUARD ─────────────────────────────────────────
+        //
+        // Highest priority: a suspended user (`users/{uid}.isSuspended == true`)
+        // must NEVER reach any app route (dashboard, inventory, team, deep
+        // links, or even pending-approval). They are locked onto
+        // [kSuspendedRoute] where the only action is signing out.
+        if (isSuspended) {
+          if (path == kSuspendedRoute) return null;
+          return kSuspendedRoute;
+        }
+
+        // Non-suspended or signed-out users have no business on /suspended.
+        if (path == kSuspendedRoute) {
+          if (!isLoggedIn && !authState.isLoading) return '/login';
+          if (hasProfile && !appUser.isSuspended) {
+            return appUser.needsApproval
+                ? kPendingApprovalRoute
+                : '/dashboard';
+          }
+          return null;
+        }
 
         if (isUnapproved) {
           if (path == kPendingApprovalRoute) return null;
@@ -181,6 +219,11 @@ class AppRouter {
         // startup (manual login AND persisted auto-login).
         if (isLoggedIn) {
           if (path == '/login' || path == '/register') {
+            // Keep the user on the auth screen while signIn() is performing its
+            // live server-side suspension check, or while the profile loads.
+            if (AuthController.signInCheckInProgress) {
+              return null;
+            }
             // Prevent flashing the dashboard if we don't know the approval status yet.
             if (!hasProfile && appUserAsync.isLoading) {
               return null; // stay on auth screen while loading profile
@@ -218,6 +261,11 @@ class AppRouter {
           path: kPendingApprovalRoute,
           name: 'pending-approval',
           builder: (context, state) => const PendingApprovalScreen(),
+        ),
+        GoRoute(
+          path: kSuspendedRoute,
+          name: 'suspended',
+          builder: (context, state) => const SuspendedAccountScreen(),
         ),
         GoRoute(
           path: '/profile/:id',

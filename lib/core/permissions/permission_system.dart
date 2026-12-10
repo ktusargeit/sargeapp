@@ -199,6 +199,27 @@ bool userIsBoardPresident(AppUser? user) {
   return effectiveRoleCodes(user).contains('board_president');
 }
 
+/// Whether [user] can review team membership applications across ALL teams
+/// (admins and board president).
+bool userCanReviewAllTeamApplications(AppUser? user) {
+  if (user == null) return false;
+  return user.isAdmin || userIsBoardPresident(user);
+}
+
+/// Whether [user] can review team membership applications for a specific team
+/// whose captain uid is [teamLeadUid].
+///
+/// Admins and board president can review any team; a team captain
+/// (`teams/{id}.leadUid == user.uid`) can review applications for their own
+/// team(s) only.
+bool userCanReviewTeamApplications(AppUser? user, {String? teamLeadUid}) {
+  if (user == null) return false;
+  if (userCanReviewAllTeamApplications(user)) return true;
+  return teamLeadUid != null &&
+      teamLeadUid.isNotEmpty &&
+      teamLeadUid == user.uid;
+}
+
 /// Human-readable Turkish label for a role value.
 String roleLabel(String role) {
   switch (role) {

@@ -5,12 +5,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../../core/permissions/permission_system.dart';
 import '../../../core/providers/auth_providers.dart';
 import '../../../core/utils/image_utils.dart';
 import '../../../core/utils/operation_feedback.dart';
 import '../../../core/widgets/safe_network_image.dart';
 import '../providers/team_providers.dart';
 import '../models/team_models.dart';
+import '../widgets/team_applications_tab.dart';
 import '../widgets/team_members_tab.dart';
 import '../widgets/team_units_tab.dart';
 
@@ -21,21 +23,7 @@ class TeamDetailScreen extends ConsumerStatefulWidget {
   ConsumerState<TeamDetailScreen> createState() => _TeamDetailScreenState();
 }
 
-class _TeamDetailScreenState extends ConsumerState<TeamDetailScreen>
-    with SingleTickerProviderStateMixin {
-  late TabController _tabController;
-
-  @override
-  void initState() {
-    super.initState();
-    _tabController = TabController(length: 2, vsync: this);
-  }
-
-  @override
-  void dispose() {
-    _tabController.dispose();
-    super.dispose();
-  }
+class _TeamDetailScreenState extends ConsumerState<TeamDetailScreen> {
 
   @override
   Widget build(BuildContext context) {
@@ -93,69 +81,92 @@ class _TeamDetailScreenState extends ConsumerState<TeamDetailScreen>
           final isCaptain =
               currentUid != null && resolvedTeam.leadUid == currentUid;
           final canManage = isAdmin || isCaptain;
+          final canReviewApplications = userCanReviewTeamApplications(
+            appUser,
+            teamLeadUid: resolvedTeam.leadUid,
+          );
+          final pendingApplicationsCount = canReviewApplications
+              ? (ref.watch(teamApplicationsProvider).valueOrNull ?? const [])
+                  .where((a) =>
+                      a['status'] == 'pending' &&
+                      a['teamId'] == resolvedTeam.id)
+                  .length
+              : 0;
           final hasHeaderDetails = (resolvedTeam.photoUrl != null &&
                   resolvedTeam.photoUrl!.isNotEmpty) ||
               resolvedTeam.hasLead ||
               resolvedTeam.description.isNotEmpty;
+          final tabCount = canReviewApplications ? 3 : 2;
 
-          return NestedScrollView(
-            headerSliverBuilder: (context, innerBoxIsScrolled) => [
-              if (hasHeaderDetails)
-                SliverToBoxAdapter(
-                  child: Container(
-                    color: AppColors.surface,
-                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 10),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        if (resolvedTeam.photoUrl != null &&
-                            resolvedTeam.photoUrl!.isNotEmpty)
-                          Padding(
-                            padding: const EdgeInsets.only(bottom: 10),
-                            child: ClipRRect(
-                              borderRadius: BorderRadius.circular(14),
-                              child: SafeNetworkImage(
-                                key: ValueKey(
-                                    'team_detail_photo_${resolvedTeam.id}_${resolvedTeam.photoUrl}'),
-                                url: resolvedTeam.photoUrl,
-                                height: 160,
-                                width: double.infinity,
-                                fit: BoxFit.cover,
+          return DefaultTabController(
+            key: ValueKey('team_detail_tabs_${resolvedTeam.id}_$tabCount'),
+            length: tabCount,
+            child: NestedScrollView(
+              headerSliverBuilder: (context, innerBoxIsScrolled) => [
+                if (hasHeaderDetails)
+                  SliverToBoxAdapter(
+                    child: Container(
+                      color: AppColors.surface,
+                      padding: const EdgeInsets.fromLTRB(16, 4, 16, 10),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          if (resolvedTeam.photoUrl != null &&
+                              resolvedTeam.photoUrl!.isNotEmpty)
+                            Padding(
+                              padding: const EdgeInsets.only(bottom: 10),
+                              child: ClipRRect(
+                                borderRadius: BorderRadius.circular(14),
+                                child: SafeNetworkImage(
+                                  key: ValueKey(
+                                      'team_detail_photo_${resolvedTeam.id}_${resolvedTeam.photoUrl}'),
+                                  url: resolvedTeam.photoUrl,
+                                  height: 160,
+                                  width: double.infinity,
+                                  fit: BoxFit.cover,
+                                ),
                               ),
                             ),
-                          ),
-                        if (resolvedTeam.hasLead)
-                          TeamCaptainRow(team: resolvedTeam),
-                        if (resolvedTeam.description.isNotEmpty) ...[
-                          if (resolvedTeam.hasLead) const SizedBox(height: 6),
-                          Text(
-                            resolvedTeam.description,
-                            style: TextStyle(
-                              color: AppColors.textSecondary,
-                              fontSize: 13.5,
-                              height: 1.45,
+                          if (resolvedTeam.hasLead)
+                            TeamCaptainRow(team: resolvedTeam),
+                          if (resolvedTeam.description.isNotEmpty) ...[
+                            if (resolvedTeam.hasLead) const SizedBox(height: 6),
+                            Text(
+                              resolvedTeam.description,
+                              style: TextStyle(
+                                color: AppColors.textSecondary,
+                                fontSize: 13.5,
+                                height: 1.45,
+                              ),
                             ),
-                          ),
+                          ],
                         ],
-                      ],
+                      ),
                     ),
                   ),
+                SliverPersistentHeader(
+                  pinned: true,
+                  delegate: _TeamPinnedHeaderDelegate(
+                    team: resolvedTeam,
+                    showApplicationsTab: canReviewApplications,
+                    pendingApplicationsCount: pendingApplicationsCount,
+                  ),
                 ),
-              SliverPersistentHeader(
-                pinned: true,
-                delegate: _TeamPinnedHeaderDelegate(
-                  team: resolvedTeam,
-                  tabController: _tabController,
-                ),
-              ),
-            ],
-            body: TabBarView(
-              controller: _tabController,
-              children: [
-                TeamUnitsTab(team: resolvedTeam, canManage: canManage),
-                TeamMembersTab(
-                    team: resolvedTeam, canManage: canManage, isAdmin: isAdmin),
               ],
+              body: TabBarView(
+                children: [
+                  TeamUnitsTab(team: resolvedTeam, canManage: canManage),
+                  TeamMembersTab(
+                      team: resolvedTeam,
+                      canManage: canManage,
+                      isAdmin: isAdmin),
+                  if (canReviewApplications)
+                    TeamApplicationsTab(
+                      allowedTeamIds: {resolvedTeam.id},
+                      showTeamName: false,
+                    ),
+                ],
+              ),
             ),
           );
         },
@@ -393,11 +404,13 @@ class TeamCaptainRow extends ConsumerWidget {
 
 class _TeamPinnedHeaderDelegate extends SliverPersistentHeaderDelegate {
   final ClubTeam team;
-  final TabController tabController;
+  final bool showApplicationsTab;
+  final int pendingApplicationsCount;
 
   _TeamPinnedHeaderDelegate({
     required this.team,
-    required this.tabController,
+    required this.showApplicationsTab,
+    required this.pendingApplicationsCount,
   });
 
   @override
@@ -493,13 +506,18 @@ class _TeamPinnedHeaderDelegate extends SliverPersistentHeaderDelegate {
           SizedBox(
             height: 44,
             child: TabBar(
-              controller: tabController,
               indicatorColor: AppColors.teamAccent,
               labelColor: AppColors.textPrimary,
               unselectedLabelColor: AppColors.textSecondary,
               tabs: [
                 const Tab(text: 'Birimler'),
                 Tab(text: 'Üyeler (${team.memberIds.length})'),
+                if (showApplicationsTab)
+                  Tab(
+                    text: pendingApplicationsCount > 0
+                        ? 'Başvurular ($pendingApplicationsCount)'
+                        : 'Başvurular',
+                  ),
               ],
             ),
           ),
@@ -514,6 +532,7 @@ class _TeamPinnedHeaderDelegate extends SliverPersistentHeaderDelegate {
         oldDelegate.team.name != team.name ||
         oldDelegate.team.isActive != team.isActive ||
         oldDelegate.team.memberIds.length != team.memberIds.length ||
-        oldDelegate.tabController != tabController;
+        oldDelegate.showApplicationsTab != showApplicationsTab ||
+        oldDelegate.pendingApplicationsCount != pendingApplicationsCount;
   }
 }

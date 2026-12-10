@@ -30,9 +30,12 @@ class ClubInfo {
     if (map == null) return const ClubInfo();
     return ClubInfo(
       story: map['story'] as String? ?? '',
-      galleryPhotos:
-          (map['galleryPhotos'] as List?)?.map((e) => e.toString()).toList() ??
-              const [],
+      galleryPhotos: (map['galleryPhotos'] as List?)
+              ?.where((e) => e != null)
+              .map((e) => e.toString().trim())
+              .where((e) => e.isNotEmpty && e.toLowerCase() != 'null')
+              .toList() ??
+          const [],
       title: map['title'] as String?,
       description: map['description'] as String?,
       email: map['email'] as String?,
@@ -91,7 +94,11 @@ class HonoraryMember {
       userId: data['userId'] as String? ?? '',
       note: data['note'] as String? ?? '',
       story: data['story'] as String? ?? '',
-      photos: (data['photos'] as List?)?.map((e) => e.toString()).toList() ??
+      photos: (data['photos'] as List?)
+              ?.where((e) => e != null)
+              .map((e) => e.toString().trim())
+              .where((e) => e.isNotEmpty && e.toLowerCase() != 'null')
+              .toList() ??
           const [],
       addedDate: (data['addedDate'] as Timestamp?)?.toDate(),
       addedBy: data['addedBy'] as String?,

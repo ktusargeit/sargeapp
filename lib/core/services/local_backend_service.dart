@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 
 import '../../features/notifications/providers/notification_providers.dart';
+import 'firestore_cache_service.dart';
 import 'onesignal_service.dart';
 
 /// In-app replacement for the former Cloud Functions (`functions/index.js`).
@@ -39,7 +40,9 @@ class LocalBackend {
     String? replyToUid,
   }) async {
     try {
-      final taskSnap = await _db.collection('tasks').doc(taskId).get();
+      final taskSnap = await FirestoreCacheService.getDocCacheFirst(
+        _db.collection('tasks').doc(taskId),
+      );
       final task = taskSnap.data() ?? {};
       final title = (task['title'] as String?) ?? 'Görev';
 
@@ -107,8 +110,9 @@ class LocalBackend {
     required String text,
   }) async {
     try {
-      final snap =
-          await _db.collection('announcements').doc(announcementId).get();
+      final snap = await FirestoreCacheService.getDocCacheFirst(
+        _db.collection('announcements').doc(announcementId),
+      );
       final ann = snap.data() ?? {};
       final creatorId = ann['createdBy'] as String?;
       if (creatorId != null && creatorId.isNotEmpty && creatorId != senderUid) {
@@ -146,7 +150,9 @@ class LocalBackend {
     required String text,
   }) async {
     try {
-      final snap = await _db.collection('reports').doc(reportId).get();
+      final snap = await FirestoreCacheService.getDocCacheFirst(
+        _db.collection('reports').doc(reportId),
+      );
       final report = snap.data() ?? {};
       final title =
           (report['title'] ?? report['message'] ?? 'Bildirim').toString();
@@ -235,53 +241,64 @@ class LocalBackend {
         t == 'yonetimk' ||
         t == 'kurul');
 
-    if (wantsBoard) {
-      try {
-        final usersSnap = await _db.collection('users').get();
-        for (final doc in usersSnap.docs) {
-          final data = doc.data();
-          final role = (data['role'] as String? ?? '').toLowerCase();
-          final isBoard = data['isBoardMember'] == true ||
-              data['boardTitle'] != null ||
-              role.contains('board') ||
-              role == 'admin';
-          if (isBoard) {
-            targetUids.add(doc.id);
-          }
-        }
-      } catch (e) {
-        debugPrint('Mentions: failed to query board members: $e');
-      }
-    }
-
     // 2. Admin tags (@admin, @yonetici)
     final wantsAdmin = rawTags.any((t) =>
         t == 'admin' || t == 'yonetici' || t == 'yoneticiler');
 
-    if (wantsAdmin) {
+    // 3. Everyone (@herkes, @all)
+    final wantsAll = rawTags.any((t) => t == 'herkes' || t == 'all');
+
+    // Reuse a single users read when board/all are requested so we never
+    // download the entire users collection twice, while using authoritative
+    // collection reads so partial single-doc caches never drop mentions.
+    QuerySnapshot<Map<String, dynamic>>? usersSnap;
+    if (wantsBoard || wantsAll) {
       try {
-        final adminSnap = await _db
-            .collection('users')
-            .where('role', isEqualTo: 'admin')
-            .get();
-        for (final doc in adminSnap.docs) {
-          targetUids.add(doc.id);
-        }
+        usersSnap = await _db.collection('users').get();
       } catch (e) {
-        debugPrint('Mentions: failed to query admins: $e');
+        debugPrint('Mentions: failed to query users: $e');
       }
     }
 
-    // 3. Everyone (@herkes, @all)
-    final wantsAll = rawTags.any((t) => t == 'herkes' || t == 'all');
-    if (wantsAll) {
-      try {
-        final allSnap = await _db.collection('users').get();
-        for (final doc in allSnap.docs) {
+    if (wantsBoard && usersSnap != null) {
+      for (final doc in usersSnap.docs) {
+        final data = doc.data();
+        final role = (data['role'] as String? ?? '').toLowerCase();
+        final isBoard = data['isBoardMember'] == true ||
+            data['boardTitle'] != null ||
+            role.contains('board') ||
+            role == 'admin';
+        if (isBoard) {
           targetUids.add(doc.id);
         }
-      } catch (e) {
-        debugPrint('Mentions: failed to query all users: $e');
+      }
+    }
+
+    if (wantsAdmin) {
+      if (usersSnap != null) {
+        for (final doc in usersSnap.docs) {
+          if (doc.data()['role'] == 'admin') {
+            targetUids.add(doc.id);
+          }
+        }
+      } else {
+        try {
+          final adminSnap = await _db
+              .collection('users')
+              .where('role', isEqualTo: 'admin')
+              .get();
+          for (final doc in adminSnap.docs) {
+            targetUids.add(doc.id);
+          }
+        } catch (e) {
+          debugPrint('Mentions: failed to query admins: $e');
+        }
+      }
+    }
+
+    if (wantsAll && usersSnap != null) {
+      for (final doc in usersSnap.docs) {
+        targetUids.add(doc.id);
       }
     }
 
@@ -376,11 +393,13 @@ class LocalBackend {
     final user = FirebaseAuth.instance.currentUser;
     if (user == null) return;
     try {
-      final doc = await _db.collection('users').doc(user.uid).get();
+      final doc = await FirestoreCacheService.getDocCacheFirst(
+        _db.collection('users').doc(user.uid),
+      );
       final role = doc.data()?['role'] as String?;
       if (role == 'admin') {
         await runCleaningWeekNotify();
-        await runWeeklyReset(user.uid);
+        await runWeeklyReset(user.uid, skipRoleCheck: true);
         await cleanupGhostTeamAndUnitMembers();
       }
     } catch (e) {
@@ -390,13 +409,31 @@ class LocalBackend {
 
   /// Cleans up deleted/ghost user UIDs from `teams.memberIds` and
   /// `units.memberUids` in Firestore so stored arrays stay accurate.
+  ///
+  /// Throttled locally to at most once every 24 hours per admin device so
+  /// reopening the app does not re-download `users`, `teams`, and `units`.
   static Future<void> cleanupGhostTeamAndUnitMembers() async {
+    const taskKey = 'cleanup_ghost_members';
+    if (!await FirestoreCacheService.shouldRunPeriodicTask(
+      taskKey,
+      minInterval: const Duration(hours: 24),
+    )) {
+      return;
+    }
     try {
-      final usersSnap = await _db.collection('users').get();
+      // Authoritative server reads are required here: a partial local cache
+      // (e.g. containing only the admin's own user doc) would falsely treat
+      // other real members as ghosts and remove them from teams/units.
+      final usersSnap = await _db
+          .collection('users')
+          .get(const GetOptions(source: Source.server));
+      if (usersSnap.metadata.isFromCache) return;
       final validUids = usersSnap.docs.map((d) => d.id).toSet();
       if (validUids.isEmpty) return;
 
-      final teamsSnap = await _db.collection('teams').get();
+      final teamsSnap = await _db
+          .collection('teams')
+          .get(const GetOptions(source: Source.server));
       for (final doc in teamsSnap.docs) {
         final raw = (doc.data()['memberIds'] as List?)
                 ?.map((e) => e.toString())
@@ -408,7 +445,9 @@ class LocalBackend {
         }
       }
 
-      final unitsSnap = await _db.collection('units').get();
+      final unitsSnap = await _db
+          .collection('units')
+          .get(const GetOptions(source: Source.server));
       for (final doc in unitsSnap.docs) {
         final raw = (doc.data()['memberUids'] as List?)
                 ?.map((e) => e.toString())
@@ -419,6 +458,7 @@ class LocalBackend {
           await doc.reference.update({'memberUids': cleaned});
         }
       }
+      await FirestoreCacheService.markPeriodicTaskRan(taskKey);
     } catch (e) {
       debugPrint('cleanupGhostTeamAndUnitMembers skipped: $e');
     }
@@ -434,12 +474,20 @@ class LocalBackend {
     if (now.weekday == DateTime.monday && now.hour < 9) return;
 
     final weekKey = weekKeyOf(now);
+    const jobKey = 'cleaning_notify';
+    if (await FirestoreCacheService.isPeriodCompleted(jobKey, weekKey)) {
+      return;
+    }
+
     final ref = _db.collection('cleaning_schedule').doc(weekKey);
     try {
       final snap = await ref.get();
       if (!snap.exists) return;
       final data = snap.data() ?? {};
-      if (data['notifiedAt'] != null || data['completed'] == true) return;
+      if (data['notifiedAt'] != null || data['completed'] == true) {
+        await FirestoreCacheService.markPeriodCompleted(jobKey, weekKey);
+        return;
+      }
 
       final uids = (await _resolveResponsibleUids(data)).toSet()
         ..removeWhere((e) => e.isEmpty);
@@ -469,6 +517,8 @@ class LocalBackend {
         didNotify = true;
       });
 
+      await FirestoreCacheService.markPeriodCompleted(jobKey, weekKey);
+
       if (didNotify && uids.isNotEmpty) {
         unawaited(OneSignalService.sendPush(
           recipientUids: uids.toList(),
@@ -496,13 +546,17 @@ class LocalBackend {
     if (targetIds.isEmpty) return [];
 
     if (type == 'team') {
-      final doc = await _db.collection('teams').doc('${targetIds.first}').get();
+      final doc = await FirestoreCacheService.getDocCacheFirst(
+        _db.collection('teams').doc('${targetIds.first}'),
+      );
       return ((doc.data()?['memberIds'] as List?) ?? const [])
           .whereType<String>()
           .toList();
     }
     if (type == 'unit') {
-      final doc = await _db.collection('units').doc('${targetIds.first}').get();
+      final doc = await FirestoreCacheService.getDocCacheFirst(
+        _db.collection('units').doc('${targetIds.first}'),
+      );
       return ((doc.data()?['memberUids'] as List?) ?? const [])
           .whereType<String>()
           .toList();
@@ -513,20 +567,35 @@ class LocalBackend {
   /// Replacement for `resetWeeklyPoints` (was: Monday 00:00). Firestore rules
   /// only let admins rewrite other users' points, so this runs the first time
   /// an ADMIN opens the app in a new week.
-  static Future<void> runWeeklyReset(String uid) async {
+  static Future<void> runWeeklyReset(
+    String uid, {
+    bool skipRoleCheck = false,
+  }) async {
     try {
-      final me = await _db.collection('users').doc(uid).get();
-      if (me.data()?['role'] != 'admin') return;
-
       final currentMonday = DateTime.parse(weekKeyOf(DateTime.now()));
       final prevMonday = currentMonday.subtract(const Duration(days: 7));
       final endingWeekKey = _fmt(prevMonday);
+
+      const jobKey = 'weekly_reset';
+      if (await FirestoreCacheService.isPeriodCompleted(jobKey, endingWeekKey)) {
+        return;
+      }
+
+      if (!skipRoleCheck) {
+        final me = await FirestoreCacheService.getDocCacheFirst(
+          _db.collection('users').doc(uid),
+        );
+        if (me.data()?['role'] != 'admin') return;
+      }
 
       final metaRef = _db.collection('weekly_meta').doc('config');
       final meta = await metaRef.get();
       final last = meta.data()?['lastResetWeekKey'] as String?;
       // Already reset for this (or a later) week.
-      if (last != null && last.compareTo(endingWeekKey) >= 0) return;
+      if (last != null && last.compareTo(endingWeekKey) >= 0) {
+        await FirestoreCacheService.markPeriodCompleted(jobKey, endingWeekKey);
+        return;
+      }
 
       // Claim the job first so a second admin device doesn't run it again.
       await metaRef.set({
@@ -571,6 +640,7 @@ class LocalBackend {
         }
         await batch.commit();
       }
+      await FirestoreCacheService.markPeriodCompleted(jobKey, endingWeekKey);
       debugPrint('Weekly points archived/reset for $endingWeekKey');
     } catch (e) {
       debugPrint('runWeeklyReset failed: $e');

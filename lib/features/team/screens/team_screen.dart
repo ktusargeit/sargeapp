@@ -9,6 +9,7 @@ import '../../../core/theme/app_colors.dart';
 import '../../../core/constants/app_constants.dart';
 import '../../../core/models/app_user.dart';
 import '../../../core/models/user_profile_models.dart';
+import '../../../core/permissions/permission_system.dart';
 import '../../../core/providers/auth_providers.dart';
 import '../../../core/utils/image_utils.dart';
 import '../../../core/utils/operation_feedback.dart';
@@ -17,6 +18,7 @@ import '../../../core/widgets/platform_image.dart';
 import '../../notifications/providers/notification_providers.dart';
 import '../models/team_models.dart';
 import '../providers/team_providers.dart';
+import '../widgets/team_applications_tab.dart';
 
 class TeamScreen extends ConsumerStatefulWidget {
   const TeamScreen({super.key});
@@ -53,6 +55,17 @@ class _TeamScreenState extends ConsumerState<TeamScreen>
     final isAdmin = ref.watch(isAdminProvider);
     final currentUser = ref.watch(currentAppUserProvider).valueOrNull;
     final teamsAsync = ref.watch(clubTeamsProvider);
+    final allTeams = teamsAsync.valueOrNull ?? const <ClubTeam>[];
+    final currentUid = currentUser?.uid;
+    final captainedTeamIds = currentUid == null
+        ? const <String>{}
+        : allTeams
+            .where((t) => t.leadUid == currentUid)
+            .map((t) => t.id)
+            .toSet();
+    final canReviewAll = userCanReviewAllTeamApplications(currentUser);
+    final canReviewApplications = canReviewAll || captainedTeamIds.isNotEmpty;
+
     return Scaffold(
       backgroundColor: AppColors.teamBg,
       appBar: AppBar(
@@ -74,7 +87,7 @@ class _TeamScreenState extends ConsumerState<TeamScreen>
                     color: AppColors.teamOrange),
                 onPressed: () => _showCreateTeamDialog(context)),
         ],
-        bottom: isAdmin
+        bottom: canReviewApplications
             ? TabBar(
                 controller: _tabCtrl,
                 indicatorColor: AppColors.teamAccent,
@@ -83,10 +96,12 @@ class _TeamScreenState extends ConsumerState<TeamScreen>
                 tabs: const [Tab(text: 'Takımlar'), Tab(text: 'Başvurular')])
             : null,
       ),
-      body: isAdmin
+      body: canReviewApplications
           ? TabBarView(controller: _tabCtrl, children: [
               _buildTeamList(teamsAsync, isAdmin, currentUser),
-              _ApplicationsTab()
+              TeamApplicationsTab(
+                allowedTeamIds: canReviewAll ? null : captainedTeamIds,
+              ),
             ])
           : _buildTeamList(teamsAsync, isAdmin, currentUser),
     );
@@ -103,7 +118,9 @@ class _TeamScreenState extends ConsumerState<TeamScreen>
           visible = activeTeams;
         } else {
           visible = activeTeams
-              .where((t) => t.memberIds.contains(currentUser?.uid))
+              .where((t) =>
+                  t.memberIds.contains(currentUser?.uid) ||
+                  (currentUser != null && t.leadUid == currentUser.uid))
               .toList();
         }
         if (visible.isEmpty && !isAdmin && currentUser != null) {
@@ -574,6 +591,37 @@ class _TeamScreenState extends ConsumerState<TeamScreen>
                                     relatedId: team.id,
                                   );
 
+                                  // Also notify the team captain if assigned and not already notified
+                                  final captainUid = team.leadUid;
+                                  if (captainUid != null &&
+                                      captainUid.isNotEmpty &&
+                                      captainUid != currentUser.uid) {
+                                    final allUsers = ref
+                                            .read(allUsersProvider)
+                                            .valueOrNull ??
+                                        const <AppUser>[];
+                                    final captainAlreadyNotified = allUsers.any(
+                                      (u) =>
+                                          u.uid == captainUid &&
+                                          (u.role == 'admin' ||
+                                              u.role == 'unit_lead'),
+                                    );
+                                    if (!captainAlreadyNotified) {
+                                      try {
+                                        await notifService.send(
+                                          recipientId: captainUid,
+                                          title: 'Yeni Takım Başvurusu',
+                                          body:
+                                              '${currentUser.displayName}, ${team.name} takımına başvurdu.',
+                                          type: 'team_application',
+                                          relatedId: team.id,
+                                        );
+                                      } catch (_) {
+                                        // Best-effort notification to team captain.
+                                      }
+                                    }
+                                  }
+
                                   if (ctx.mounted) Navigator.pop(ctx);
                                   if (context.mounted) {
                                     TopSnackBar.showSnackBar(
@@ -706,124 +754,6 @@ class _TeamUnitsSection extends ConsumerWidget {
             child: CircularProgressIndicator(strokeWidth: 2)),
       ),
       error: (_, __) => const SizedBox.shrink(),
-    );
-  }
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// APPLICATIONS TAB
-// ─────────────────────────────────────────────────────────────────────────────
-
-class _ApplicationsTab extends ConsumerWidget {
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final appsAsync = ref.watch(teamApplicationsProvider);
-    return appsAsync.when(
-      data: (apps) {
-        final pending = apps.where((a) => a['status'] == 'pending').toList();
-        if (pending.isEmpty)
-          return Center(
-              child: Text('Bekleyen başvuru yok.',
-                  style: TextStyle(color: AppColors.textSecondary)));
-        return ListView.builder(
-            padding: const EdgeInsets.all(AppConstants.spacingMd),
-            itemCount: pending.length,
-            itemBuilder: (_, i) {
-              final app = pending[i];
-              return Card(
-                  color: AppColors.surface,
-                  margin: const EdgeInsets.only(bottom: 8),
-                  child: Padding(
-                      padding: const EdgeInsets.all(14),
-                      child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(app['applicantName'] as String? ?? '',
-                                style: TextStyle(
-                                    color: AppColors.textPrimary,
-                                    fontWeight: FontWeight.w600)),
-                            Text('Takım: ${app['teamName'] ?? ''}',
-                                style: TextStyle(
-                                    color: AppColors.textSecondary,
-                                    fontSize: 12)),
-                            const SizedBox(height: 8),
-                            Row(
-                                mainAxisAlignment: MainAxisAlignment.end,
-                                children: [
-                                  TextButton.icon(
-                                      onPressed: () async {
-                                        final teamId = app['teamId'] as String?;
-                                        final uid =
-                                            app['applicantUid'] as String?;
-                                        final firestore =
-                                            ref.read(firestoreProvider);
-                                        final batch = firestore.batch();
-                                        if (teamId != null && uid != null) {
-                                          batch.update(
-                                            firestore
-                                                .collection('teams')
-                                                .doc(teamId),
-                                            {
-                                              'memberIds':
-                                                  FieldValue.arrayUnion([uid])
-                                            },
-                                          );
-                                          batch.update(
-                                            firestore
-                                                .collection('users')
-                                                .doc(uid),
-                                            {
-                                              'teamIds':
-                                                  FieldValue.arrayUnion([teamId])
-                                            },
-                                          );
-                                        }
-                                        batch.update(
-                                          firestore
-                                              .collection('teamApplications')
-                                              .doc(app['id'] as String),
-                                          {'status': 'approved'},
-                                        );
-                                        await batch.commit();
-                                        if (context.mounted)
-                                          TopSnackBar.showSnackBar(
-                                              context,
-                                              const SnackBar(
-                                                  content: Text('Onaylandı.'),
-                                                  backgroundColor:
-                                                      AppColors.success));
-                                      },
-                                      icon: const Icon(Icons.check,
-                                          size: 16, color: AppColors.success),
-                                      label: const Text('Onayla',
-                                          style: TextStyle(
-                                              color: AppColors.success))),
-                                  TextButton.icon(
-                                      onPressed: () async {
-                                        await ref
-                                            .read(firestoreProvider)
-                                            .collection('teamApplications')
-                                            .doc(app['id'] as String)
-                                            .update({'status': 'rejected'});
-                                        if (context.mounted)
-                                          TopSnackBar.showSnackBar(
-                                              context,
-                                              const SnackBar(
-                                                  content: Text('Reddedildi.'),
-                                                  backgroundColor:
-                                                      AppColors.warning));
-                                      },
-                                      icon: const Icon(Icons.close,
-                                          size: 16, color: AppColors.error),
-                                      label: const Text('Reddet',
-                                          style: TextStyle(
-                                              color: AppColors.error))),
-                                ]),
-                          ])));
-            });
-      },
-      loading: () => const Center(child: CircularProgressIndicator()),
-      error: (e, _) => Center(child: Text('Hata: $e')),
     );
   }
 }

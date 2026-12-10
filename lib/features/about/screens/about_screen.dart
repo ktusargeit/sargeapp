@@ -29,8 +29,54 @@ class AboutScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final clubInfoAsync = ref.watch(clubInfoProvider);
+    final boardAsync = ref.watch(boardMembersProvider);
     final teamsAsync = ref.watch(clubTeamsProvider);
     final membersAsync = ref.watch(honoraryMembersProvider);
+
+    final clubInfo = clubInfoAsync.valueOrNull;
+    final boardMembers = boardAsync.valueOrNull;
+    final teams = teamsAsync.valueOrNull;
+    final honoraryMembers = membersAsync.valueOrNull;
+
+    if (clubInfo != null ||
+        boardMembers != null ||
+        teams != null ||
+        honoraryMembers != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!context.mounted) return;
+        if (clubInfo != null) {
+          for (final url in clubInfo.galleryPhotos.take(12)) {
+            SafeNetworkImage.prewarmUrl(context, url, targetWidth: 480);
+          }
+        }
+        if (boardMembers != null) {
+          for (final m in boardMembers) {
+            SafeNetworkImage.prewarmUrl(context, m.photoUrl, targetWidth: 240);
+          }
+        }
+        if (teams != null) {
+          for (final t in teams) {
+            SafeNetworkImage.prewarmUrl(context, t.photoUrl, targetWidth: 240);
+            for (final p in t.photos.take(4)) {
+              SafeNetworkImage.prewarmUrl(context, p, targetWidth: 240);
+            }
+          }
+        }
+        if (honoraryMembers != null && honoraryMembers.isNotEmpty) {
+          final allUsers = ref.read(allUsersProvider).valueOrNull;
+          if (allUsers != null) {
+            final byId = {for (final u in allUsers) u.uid: u};
+            for (final hm in honoraryMembers) {
+              SafeNetworkImage.prewarmUrl(
+                context,
+                byId[hm.userId]?.photoUrl,
+                targetWidth: 240,
+              );
+            }
+          }
+        }
+      });
+    }
 
     final canEditStory =
         ref.watch(currentUserCanProvider(Permissions.editClubStory));
@@ -103,7 +149,7 @@ class AboutScreen extends ConsumerWidget {
           const _SectionHeader(
               title: 'YÖNETİM KURULU', icon: Icons.shield_outlined),
           const SizedBox(height: 10),
-          ref.watch(boardMembersProvider).when(
+          boardAsync.when(
             data: (members) {
               if (members.isEmpty) {
                 return const _EmptyCard(
@@ -301,6 +347,11 @@ class _StoryGallery extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final validPhotos = photos
+        .where((p) => SafeNetworkImage.normalizeUrl(p).isNotEmpty)
+        .toList();
+    if (validPhotos.isEmpty) return const SizedBox.shrink();
+
     return GridView.builder(
       shrinkWrap: true,
       physics: const NeverScrollableScrollPhysics(),
@@ -310,19 +361,19 @@ class _StoryGallery extends StatelessWidget {
         crossAxisSpacing: 8,
         childAspectRatio: 1,
       ),
-      itemCount: photos.length,
+      itemCount: validPhotos.length,
       itemBuilder: (_, i) => GestureDetector(
         onTap: () => showFullScreenImageViewer(
           context,
-          urls: photos,
+          urls: validPhotos,
           initialIndex: i,
         ),
         child: ClipRRect(
           borderRadius: BorderRadius.circular(10),
           child: SafeNetworkImage(
-            url: photos[i],
+            url: validPhotos[i],
+            maxCacheWidth: 480,
             fit: BoxFit.cover,
-            showLoadingIndicator: false,
           ),
         ),
       ),
@@ -491,6 +542,7 @@ class _TeamCardHeader extends ConsumerWidget {
                     url: team.photoUrl!,
                     width: 42,
                     height: 42,
+                    maxCacheWidth: 240,
                     fit: BoxFit.cover,
                     errorWidget: const Icon(Icons.groups_outlined,
                         size: 22, color: AppColors.teamAccent),
@@ -632,28 +684,31 @@ class _TeamGallery extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final validPhotos = photos
+        .where((p) => SafeNetworkImage.normalizeUrl(p).isNotEmpty)
+        .toList();
+    if (validPhotos.isEmpty) return const SizedBox.shrink();
+
     return SizedBox(
       height: 90,
       child: ListView.separated(
         scrollDirection: Axis.horizontal,
-        itemCount: photos.length,
+        itemCount: validPhotos.length,
         separatorBuilder: (_, __) => const SizedBox(width: 8),
         itemBuilder: (_, i) => GestureDetector(
           onTap: () => showFullScreenImageViewer(
             context,
-            urls: photos,
+            urls: validPhotos,
             initialIndex: i,
           ),
           child: ClipRRect(
             borderRadius: BorderRadius.circular(8),
-            child: SizedBox(
+            child: SafeNetworkImage(
+              url: validPhotos[i],
               width: 90,
               height: 90,
-              child: SafeNetworkImage(
-                url: photos[i],
-                fit: BoxFit.cover,
-                showLoadingIndicator: false,
-              ),
+              maxCacheWidth: 240,
+              fit: BoxFit.cover,
             ),
           ),
         ),
@@ -1064,6 +1119,7 @@ Future<void> _editTeamStory(BuildContext context, ClubTeam team) async {
                                   url: logoUrl!,
                                   width: 76,
                                   height: 76,
+                                  maxCacheWidth: 240,
                                   fit: BoxFit.cover,
                                   errorWidget: const Icon(
                                       Icons.groups_outlined,
@@ -1130,11 +1186,19 @@ Future<void> _editTeamStory(BuildContext context, ClubTeam team) async {
                               url: url,
                               width: 72,
                               height: 72,
+                              maxCacheWidth: 240,
                               fit: BoxFit.cover,
                               errorWidget: Container(
                                 width: 72,
                                 height: 72,
                                 color: AppColors.surface2,
+                                child: Center(
+                                  child: Icon(
+                                    Icons.broken_image_outlined,
+                                    size: 20,
+                                    color: AppColors.textSecondary,
+                                  ),
+                                ),
                               ),
                             ),
                           ),
@@ -1359,6 +1423,18 @@ class _TeamDetailSheet extends ConsumerWidget {
     final members = allUsers.where((u) => memberIds.contains(u.uid)).toList();
     final freeNames = team.pastMemberNames;
 
+    if (team.photos.isNotEmpty) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!context.mounted) return;
+        for (final p in team.photos) {
+          SafeNetworkImage.prewarmUrl(context, p, targetWidth: 240);
+        }
+        for (final p in team.photos.take(2)) {
+          SafeNetworkImage.prewarmUrl(context, p, targetWidth: 800);
+        }
+      });
+    }
+
     return SafeArea(
       child: SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
@@ -1479,6 +1555,18 @@ class _HonoraryDetailSheet extends ConsumerWidget {
     final photoUrl = user?.photoUrl;
     final hasProfile = member.userId.isNotEmpty && user != null;
 
+    if (member.photos.isNotEmpty) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!context.mounted) return;
+        for (final p in member.photos) {
+          SafeNetworkImage.prewarmUrl(context, p, targetWidth: 240);
+        }
+        for (final p in member.photos.take(2)) {
+          SafeNetworkImage.prewarmUrl(context, p, targetWidth: 800);
+        }
+      });
+    }
+
     return SafeArea(
       child: SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
@@ -1561,28 +1649,31 @@ class _HonoraryGallery extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final validPhotos = photos
+        .where((p) => SafeNetworkImage.normalizeUrl(p).isNotEmpty)
+        .toList();
+    if (validPhotos.isEmpty) return const SizedBox.shrink();
+
     return SizedBox(
       height: 90,
       child: ListView.separated(
         scrollDirection: Axis.horizontal,
-        itemCount: photos.length,
+        itemCount: validPhotos.length,
         separatorBuilder: (_, __) => const SizedBox(width: 8),
         itemBuilder: (_, i) => GestureDetector(
           onTap: () => showFullScreenImageViewer(
             context,
-            urls: photos,
+            urls: validPhotos,
             initialIndex: i,
           ),
           child: ClipRRect(
             borderRadius: BorderRadius.circular(8),
-            child: SizedBox(
+            child: SafeNetworkImage(
+              url: validPhotos[i],
               width: 90,
               height: 90,
-              child: SafeNetworkImage(
-                url: photos[i],
-                fit: BoxFit.cover,
-                showLoadingIndicator: false,
-              ),
+              maxCacheWidth: 240,
+              fit: BoxFit.cover,
             ),
           ),
         ),
@@ -1666,11 +1757,19 @@ Future<void> _editHonoraryStory(
                               url: url,
                               width: 72,
                               height: 72,
+                              maxCacheWidth: 240,
                               fit: BoxFit.cover,
                               errorWidget: Container(
                                 width: 72,
                                 height: 72,
                                 color: AppColors.surface2,
+                                child: Center(
+                                  child: Icon(
+                                    Icons.broken_image_outlined,
+                                    size: 20,
+                                    color: AppColors.textSecondary,
+                                  ),
+                                ),
                               ),
                             ),
                           ),

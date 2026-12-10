@@ -59,6 +59,7 @@ class AppUser {
   final List<UserTitle> titles;
   final bool inWorkshop;
   final bool isSuspended;
+  final String? suspendedReason;
 
   /// Registration approval state: `'pending'`, `'approved'` or `'rejected'`.
   ///
@@ -90,6 +91,7 @@ class AppUser {
     this.titles = const [],
     this.inWorkshop = false,
     this.isSuspended = false,
+    this.suspendedReason,
     this.approvalStatus = approvalApproved,
   });
 
@@ -196,6 +198,16 @@ class AppUser {
   /// has no recorded contribution in.
   int teamPointsFor(String teamId) => teamPoints[teamId] ?? 0;
 
+  /// Builds a consistent Turkish message explaining that an account is
+  /// suspended, including [reason] when provided.
+  static String buildSuspendedMessage([String? reason]) {
+    final trimmed = reason?.trim();
+    if (trimmed != null && trimmed.isNotEmpty) {
+      return 'Hesabınız askıya alınmıştır. Sebep: $trimmed. Detaylı bilgi için yönetim ile iletişime geçin.';
+    }
+    return 'Hesabınız askıya alınmıştır. Detaylı bilgi için yönetim ile iletişime geçin.';
+  }
+
   /// Resolves a raw `users/{uid}.approvalStatus` value into one of the three
   /// known states.
   ///
@@ -260,7 +272,8 @@ class AppUser {
               .toList() ??
           const [],
       inWorkshop: data['inWorkshop'] as bool? ?? false,
-      isSuspended: data['isSuspended'] as bool? ?? false,
+      isSuspended: data['isSuspended'] == true,
+      suspendedReason: data['suspendedReason'] as String?,
       // LEGACY FALLBACK: a missing/null field means the document predates the
       // approval system, i.e. the user is an existing, already-active member.
       // Reading those as 'pending' would lock every current member out.

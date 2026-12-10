@@ -1,8 +1,11 @@
-import '../services/local_backend_service.dart';
+import 'dart:async';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../models/app_user.dart';
+import '../services/local_backend_service.dart';
+import '../services/local_cache_service.dart';
 
 /// Raw Firebase Auth instance
 final firebaseAuthProvider =
@@ -23,32 +26,61 @@ final authStateProvider = StreamProvider<User?>((ref) {
 /// auth provider is in an error state, which tears down every widget that
 /// watches this provider — including the shell's bottom navigation bar. Use
 /// `.valueOrNull` so an auth hiccup degrades to a null user instead of a crash.
-final currentAppUserProvider = StreamProvider<AppUser?>((ref) {
+final currentAppUserProvider = StreamProvider<AppUser?>((ref) async* {
   final authState = ref.watch(authStateProvider);
   final user = authState.valueOrNull;
   if (user == null) {
-    return Stream.value(null);
+    yield null;
+    return;
   }
+
+  // Emit locally cached profile immediately on launch so returning users do
+  // not wait for a network round-trip, then stream live deltas from Firestore.
+  // Skip stale cache while an explicit signIn() server-side suspension check
+  // is running so a newly suspended user cannot flash into the app.
+  if (!AuthController.signInCheckInProgress) {
+    final cached = await LocalCacheService.loadCurrentUser(user.uid);
+    if (cached != null) {
+      yield cached;
+    }
+  }
+
   final firestore = ref.watch(firestoreProvider);
-  return firestore
+  final stream = firestore
       .collection('users')
       .doc(user.uid)
       .snapshots()
       .where((doc) => doc.exists || !AuthController.accountMutationInProgress)
       .handleError((error) async {
-        if (error.toString().contains('permission-denied')) {
-          try {
-            await user.getIdToken(true);
-          } catch (_) {}
-        }
-      })
-      .asyncMap((doc) async {
-    if (!doc.exists) {
-      await ref.read(authControllerProvider).signOut();
-      return null;
+    if (error.toString().contains('permission-denied')) {
+      try {
+        await user.getIdToken(true);
+      } catch (_) {}
     }
-    return AppUser.fromDoc(doc);
   });
+
+  await for (final doc in stream) {
+    if (!doc.exists) {
+      // Only sign out when the server confirms the user document was deleted;
+      // an offline cold cache miss must never force a sign-out.
+      if (!doc.metadata.isFromCache) {
+        await LocalCacheService.clearCurrentUser(user.uid);
+        await ref.read(authControllerProvider).signOut();
+        yield null;
+      }
+      continue;
+    }
+    final appUser = AppUser.fromDoc(doc);
+    if (!AuthController.signInCheckInProgress) {
+      if (appUser.isSuspended) {
+        // Clear cached club directory while retaining the suspended flag on the
+        // current-user cache so an offline relaunch still sees isSuspended=true.
+        unawaited(LocalCacheService.clearUsersList());
+      }
+      unawaited(LocalCacheService.saveCurrentUser(appUser));
+    }
+    yield appUser;
+  }
 });
 
 // ─── Registration approval (onay) ──────────────────────────────────────────
@@ -73,6 +105,12 @@ final isApprovedProvider = Provider<bool>((ref) {
 final isPendingApprovalProvider = Provider<bool>((ref) {
   final appUser = ref.watch(currentAppUserProvider).valueOrNull;
   return appUser?.isPendingApproval ?? false;
+});
+
+/// Whether the signed-in user's account is currently suspended.
+final isSuspendedProvider = Provider<bool>((ref) {
+  final appUser = ref.watch(currentAppUserProvider).valueOrNull;
+  return appUser?.isSuspended ?? false;
 });
 
 /// All users whose registration is still `pending`.
@@ -110,16 +148,31 @@ final userProfileProvider = StreamProvider.family<AppUser?, String>((ref, uid) {
 });
 
 /// Stream of all registered users, ordered by displayName.
-final allUsersProvider = StreamProvider<List<AppUser>>((ref) {
+///
+/// Emits the locally persisted member directory immediately on startup and
+/// then streams incremental Firestore snapshots (persisted locally via
+/// Firestore offline cache + [LocalCacheService]).
+final allUsersProvider = StreamProvider<List<AppUser>>((ref) async* {
+  final cached = await LocalCacheService.loadUsersList();
+  if (cached != null && cached.isNotEmpty) {
+    yield cached;
+  }
+
   final firestore = ref.watch(firestoreProvider);
-  return firestore.collection('users').orderBy('displayName').snapshots().map(
-        (snap) => snap.docs.map((d) => AppUser.fromDoc(d)).toList(),
-      );
+  final stream = firestore.collection('users').orderBy('displayName').snapshots();
+  await for (final snap in stream) {
+    final users = snap.docs.map((d) => AppUser.fromDoc(d)).toList();
+    if (users.isNotEmpty) {
+      unawaited(LocalCacheService.saveUsersList(users));
+    }
+    yield users;
+  }
 });
 
 /// Auth controller for sign in / sign up / sign out / guest actions.
 class AuthController {
   static bool accountMutationInProgress = false;
+  static bool signInCheckInProgress = false;
   final FirebaseAuth _auth;
   final FirebaseFirestore _firestore;
   final Ref _ref;
@@ -127,16 +180,81 @@ class AuthController {
   AuthController(this._auth, this._firestore, this._ref);
 
   Future<void> signIn({required String email, required String password}) async {
-    final cred = await _auth.signInWithEmailAndPassword(
-        email: email.trim(), password: password);
-
-    _ref.invalidate(currentAppUserProvider);
-    _ref.invalidate(pendingApprovalsProvider);
-    _ref.invalidate(allUsersProvider);
-
+    signInCheckInProgress = true;
     try {
-      await cred.user?.getIdToken(true);
-    } catch (_) {}
+      // Clear any stale local cache before authenticating so a newly suspended
+      // account can never bypass the guard via an old cached profile.
+      await LocalCacheService.clearAllUserCaches();
+
+      final cred = await _auth.signInWithEmailAndPassword(
+          email: email.trim(), password: password);
+
+      try {
+        await cred.user?.getIdToken(true);
+      } catch (_) {}
+
+      final uid = cred.user?.uid;
+      if (uid != null) {
+        DocumentSnapshot<Map<String, dynamic>> doc;
+        try {
+          try {
+            // Force a live server read so stale Firestore offline cache cannot
+            // let a newly suspended user slip through login.
+            doc = await _firestore
+                .collection('users')
+                .doc(uid)
+                .get(const GetOptions(source: Source.server));
+          } on FirebaseException catch (e) {
+            if (e.code == 'unavailable') {
+              doc = await _firestore.collection('users').doc(uid).get();
+            } else {
+              rethrow;
+            }
+          }
+        } catch (_) {
+          // Never leave an unverified session signed in if the suspension
+          // check itself fails.
+          await LocalCacheService.clearAllUserCaches();
+          await _auth.signOut();
+          _ref.invalidate(currentAppUserProvider);
+          _ref.invalidate(pendingApprovalsProvider);
+          _ref.invalidate(allUsersProvider);
+          rethrow;
+        }
+
+        if (!doc.exists) {
+          await LocalCacheService.clearAllUserCaches();
+          await _auth.signOut();
+          _ref.invalidate(currentAppUserProvider);
+          _ref.invalidate(pendingApprovalsProvider);
+          _ref.invalidate(allUsersProvider);
+          throw FirebaseAuthException(
+            code: 'account-deleted',
+            message: 'Bu hesap silinmiştir veya sistemde kayıtlı değildir.',
+          );
+        }
+
+        if (doc.data()?['isSuspended'] == true) {
+          final reason = doc.data()?['suspendedReason'] as String?;
+          await LocalCacheService.clearAllUserCaches();
+          await _auth.signOut();
+          _ref.invalidate(currentAppUserProvider);
+          _ref.invalidate(pendingApprovalsProvider);
+          _ref.invalidate(allUsersProvider);
+          throw FirebaseAuthException(
+            code: 'account-suspended',
+            message: AppUser.buildSuspendedMessage(reason),
+          );
+        }
+      }
+
+      signInCheckInProgress = false;
+      _ref.invalidate(currentAppUserProvider);
+      _ref.invalidate(pendingApprovalsProvider);
+      _ref.invalidate(allUsersProvider);
+    } finally {
+      signInCheckInProgress = false;
+    }
   }
 
   Future<void> signUp({
@@ -190,6 +308,7 @@ class AuthController {
   }
 
   Future<void> signOut() async {
+    await LocalCacheService.clearAllUserCaches();
     _ref.invalidate(currentAppUserProvider);
     _ref.invalidate(pendingApprovalsProvider);
     _ref.invalidate(allUsersProvider);

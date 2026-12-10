@@ -39,6 +39,15 @@ class _AllMembersScreenState extends ConsumerState<AllMembersScreen> {
       ),
       body: usersAsync.when(
         data: (users) {
+          if (users.isNotEmpty) {
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (!context.mounted) return;
+              for (final u in users.take(24)) {
+                SafeNetworkImage.prewarmUrl(context, u.photoUrl,
+                    targetWidth: 240);
+              }
+            });
+          }
           final teams = teamsAsync.valueOrNull ?? [];
           final activeTeams = teams.where((t) => !t.isArchived).toList();
 

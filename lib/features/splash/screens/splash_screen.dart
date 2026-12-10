@@ -9,6 +9,7 @@ import 'package:permission_handler/permission_handler.dart';
 import '../../../core/constants/app_constants.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/providers/auth_providers.dart';
+import '../../../core/routing/app_router.dart';
 import '../../../core/routing/notification_router.dart';
 
 class SplashScreen extends ConsumerStatefulWidget {
@@ -63,6 +64,11 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
     // `approvalStatus: 'pending'`) is routed to /pending-approval by the
     // router's guard, so splash only has to answer "is anyone signed in?".
     if (authUser != null) {
+      final appUser = ref.read(currentAppUserProvider).valueOrNull;
+      if (appUser != null && appUser.isSuspended) {
+        _requestPermissionsAndProceed(targetRoute: kSuspendedRoute);
+        return;
+      }
       _requestPermissionsAndProceed();
       return;
     }

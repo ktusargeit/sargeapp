@@ -260,11 +260,19 @@ class _ClubStoryEditSheetState extends ConsumerState<ClubStoryEditSheet> {
                                   url: url,
                                   width: 72,
                                   height: 72,
+                                  maxCacheWidth: 240,
                                   fit: BoxFit.cover,
                                   errorWidget: Container(
                                     width: 72,
                                     height: 72,
                                     color: AppColors.surface2,
+                                    child: Center(
+                                      child: Icon(
+                                        Icons.broken_image_outlined,
+                                        size: 20,
+                                        color: AppColors.textSecondary,
+                                      ),
+                                    ),
                                   ),
                                 ),
                               ),

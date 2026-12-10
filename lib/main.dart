@@ -13,7 +13,9 @@ import 'package:intl/intl.dart';
 import 'core/providers/theme_provider.dart';
 import 'core/routing/app_router.dart';
 import 'core/routing/notification_router.dart';
+import 'core/services/firestore_cache_service.dart';
 import 'core/services/local_backend_service.dart';
+import 'core/services/local_cache_service.dart';
 import 'core/services/onesignal_service.dart';
 import 'core/theme/app_theme.dart';
 import 'firebase_options.dart';
@@ -86,6 +88,18 @@ void main() async {
     return;
   }
 
+  // --- Firestore Persistent Cache (MUST run before any Firestore call) ---
+  // Enables SQLite offline persistence on mobile/desktop and multi-tab
+  // IndexedDB persistence on web with unlimited cache size so returning users
+  // load cached data instantaneously and only fetch deltas from the server.
+  FirestoreCacheService.configurePersistence(FirebaseFirestore.instance);
+
+  // Pre-warm SharedPreferences-backed local caches (non-fatal).
+  await Future.wait([
+    LocalCacheService.init(),
+    FirestoreCacheService.init(),
+  ]);
+
   // --- Date Formatting (CRITICAL — must NOT be swallowed) ---
   //
   // Every `DateFormat(pattern, 'tr_TR')` call in the app (dashboard header,
@@ -109,16 +123,6 @@ void main() async {
     } catch (e, st) {
       debugPrint('Auth persistence set failed (non-fatal): $e\n$st');
     }
-  }
-
-  // --- Firestore Settings (Offline Disk Persistence & Cache) ---
-  try {
-    FirebaseFirestore.instance.settings = const Settings(
-      persistenceEnabled: true,
-      cacheSizeBytes: Settings.CACHE_SIZE_UNLIMITED,
-    );
-  } catch (e, st) {
-    debugPrint('Firestore settings failed (non-fatal): $e\n$st');
   }
 
   // --- Scheduled weekly jobs watcher (all platforms) ---
