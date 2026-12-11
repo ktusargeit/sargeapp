@@ -53,10 +53,18 @@ class WorkshopReportAiPdfService {
     var folderId = defaultDriveFolderId;
 
     try {
-      final doc = await firestore
-          .collection('app_config')
-          .doc('integrations')
-          .get();
+      DocumentSnapshot<Map<String, dynamic>> doc;
+      try {
+        doc = await firestore
+            .collection('app_config')
+            .doc('integrations')
+            .get(const GetOptions(source: Source.server));
+      } catch (_) {
+        doc = await firestore
+            .collection('app_config')
+            .doc('integrations')
+            .get();
+      }
       if (doc.exists) {
         final data = doc.data() ?? {};
         final remoteGemini = (data['geminiApiKey'] as String?)?.trim() ?? '';
@@ -79,7 +87,7 @@ class WorkshopReportAiPdfService {
 
   /// Fixes Turkish spelling, punctuation, and grammar using Gemini AI.
   /// Falls back to the original text if API key is missing or request fails.
-  static Future<({String text, bool aiApplied})> proofreadWithAi({
+  static Future<({String text, bool aiApplied, String? error})> proofreadWithAi({
     required String rawNotes,
     required String userName,
     required String teamName,
@@ -87,16 +95,18 @@ class WorkshopReportAiPdfService {
     required String geminiApiKey,
   }) async {
     final trimmed = rawNotes.trim();
-    if (trimmed.isEmpty || geminiApiKey.isEmpty) {
-      return (text: trimmed, aiApplied: false);
+    if (trimmed.isEmpty) {
+      return (text: trimmed, aiApplied: false, error: null);
+    }
+    if (geminiApiKey.isEmpty) {
+      return (
+        text: trimmed,
+        aiApplied: false,
+        error: 'Gemini API anahtarı tanımlı değil.'
+      );
     }
 
-    try {
-      final uri = Uri.parse(
-        'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=$geminiApiKey',
-      );
-
-      final prompt = '''
+    final prompt = '''
 Sen SARGE (Savunma ve Araştırma Geliştirme Kulübü) atölye rapor asistanısın.
 Aşağıdaki üyenin gün sonunda yazdığı atölye çalışma notunu incele:
 - Türkçe yazım, imla, noktalama ve anlatım hatalarını düzelt.
@@ -111,51 +121,71 @@ Ham Not:
 $trimmed
 ''';
 
-      final res = await http
-          .post(
-            uri,
-            headers: {'Content-Type': 'application/json'},
-            body: jsonEncode({
-              'contents': [
-                {
-                  'parts': [
-                    {'text': prompt}
-                  ]
-                }
-              ],
-              'generationConfig': {
-                'temperature': 0.2,
-                'maxOutputTokens': 1024,
-              }
-            }),
-          )
-          .timeout(const Duration(seconds: 20));
+    const models = ['gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-1.5-flash'];
+    String? lastError;
 
-      if (res.statusCode == 200) {
-        final decoded = jsonDecode(res.body) as Map<String, dynamic>;
-        final candidates = decoded['candidates'] as List<dynamic>?;
-        if (candidates != null && candidates.isNotEmpty) {
-          final content =
-              (candidates.first as Map<String, dynamic>)['content']
-                  as Map<String, dynamic>?;
-          final parts = content?['parts'] as List<dynamic>?;
-          if (parts != null && parts.isNotEmpty) {
-            final aiText =
-                ((parts.first as Map<String, dynamic>)['text'] as String?)
-                    ?.trim();
-            if (aiText != null && aiText.isNotEmpty) {
-              return (text: aiText, aiApplied: true);
+    for (final model in models) {
+      try {
+        final uri = Uri.parse(
+          'https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent',
+        );
+
+        final res = await http
+            .post(
+              uri,
+              headers: {
+                'Content-Type': 'application/json',
+                'x-goog-api-key': geminiApiKey,
+              },
+              body: jsonEncode({
+                'contents': [
+                  {
+                    'parts': [
+                      {'text': prompt}
+                    ]
+                  }
+                ],
+                'generationConfig': {
+                  'temperature': 0.2,
+                  'maxOutputTokens': 1024,
+                }
+              }),
+            )
+            .timeout(const Duration(seconds: 20));
+
+        if (res.statusCode == 200) {
+          final decoded = jsonDecode(res.body) as Map<String, dynamic>;
+          final candidates = decoded['candidates'] as List<dynamic>?;
+          if (candidates != null && candidates.isNotEmpty) {
+            final content =
+                (candidates.first as Map<String, dynamic>)['content']
+                    as Map<String, dynamic>?;
+            final parts = content?['parts'] as List<dynamic>?;
+            if (parts != null && parts.isNotEmpty) {
+              final aiText =
+                  ((parts.first as Map<String, dynamic>)['text'] as String?)
+                      ?.trim();
+              if (aiText != null && aiText.isNotEmpty) {
+                return (text: aiText, aiApplied: true, error: null);
+              }
             }
           }
+          lastError = '$model boş yanıt döndürdü.';
+        } else {
+          lastError = '$model HTTP ${res.statusCode}';
+          debugPrint('Gemini AI ($model) HTTP ${res.statusCode}: ${res.body}');
+          // If auth error (401/403), no need to retry other models.
+          if (res.statusCode == 401 || res.statusCode == 403) {
+            break;
+          }
         }
-      } else {
-        debugPrint('Gemini AI HTTP ${res.statusCode}: ${res.body}');
+      } catch (e) {
+        lastError = e.toString();
+        debugPrint('Gemini AI ($model) proofread error: $e');
       }
-    } catch (e) {
-      debugPrint('Gemini AI proofread error: $e');
     }
 
-    return (text: trimmed, aiApplied: false);
+    return (text: trimmed, aiApplied: false, error: lastError);
   }
 
   /// Normalizes a string into a safe ASCII filename segment.

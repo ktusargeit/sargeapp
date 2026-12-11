@@ -181,11 +181,14 @@ class _WorkshopReportScreenState extends ConsumerState<WorkshopReportScreen> {
       if (!mounted) return;
       _notesCtrl.clear();
 
+      final aiNote = aiResult.aiApplied
+          ? 'AI ile düzeltildi'
+          : 'AI uygulanamadı (${aiResult.error ?? 'ham metin kullanıldı'})';
       final msg = driveRes.status == 'uploaded'
-          ? 'Rapor AI ile düzeltildi ve Drive ($dateKey/$fileName) klasörüne yüklendi!'
+          ? 'Rapor $aiNote ve Drive ($dateKey/$fileName) klasörüne yüklendi!'
           : driveRes.status == 'pending_config'
-              ? 'Rapor kaydedildi! Drive yükleme bağlantısı ayarlandığında otomatik yüklenecek.'
-              : 'Rapor kaydedildi fakat Drive yüklemesi başarısız: ${driveRes.error}';
+              ? 'Rapor kaydedildi ($aiNote). Drive bağlantısı ayarlandığında yüklenecek.'
+              : 'Rapor kaydedildi ($aiNote) fakat Drive yüklemesi başarısız: ${driveRes.error}';
 
       TopSnackBar.showSnackBar(
         context,
