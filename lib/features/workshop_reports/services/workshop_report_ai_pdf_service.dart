@@ -148,6 +148,7 @@ $trimmed
             body: jsonEncode({
               'contents': [
                 {
+                  'role': 'user',
                   'parts': [
                     {'text': prompt}
                   ]
@@ -185,7 +186,60 @@ $trimmed
       lastError = '$cleanPath HTTP ${res.statusCode}';
       debugPrint('Gemini AI ($cleanPath) HTTP ${res.statusCode}: ${res.body}');
       if (res.statusCode == 401 || res.statusCode == 403) {
-        return (text: trimmed, aiApplied: false, error: lastError);
+        // Vertex AI Express Mode fallback (supports `AQ.` keys issued via Vertex AI)
+    for (final model in const ['gemini-2.5-flash', 'gemini-2.0-flash']) {
+      try {
+        final uri = Uri.parse(
+          'https://aiplatform.googleapis.com/v1/publishers/google/models/$model:generateContent?key=$geminiApiKey',
+        );
+        final res = await http
+            .post(
+              uri,
+              headers: {'Content-Type': 'application/json'},
+              body: jsonEncode({
+                'contents': [
+                  {
+                    'role': 'user',
+                    'parts': [
+                      {'text': prompt}
+                    ]
+                  }
+                ],
+                'generationConfig': {
+                  'temperature': 0.2,
+                  'maxOutputTokens': 1024,
+                }
+              }),
+            )
+            .timeout(const Duration(seconds: 20));
+        if (res.statusCode == 200) {
+          final decoded = jsonDecode(res.body) as Map<String, dynamic>;
+          final candidates = decoded['candidates'] as List<dynamic>?;
+          if (candidates != null && candidates.isNotEmpty) {
+            final content =
+                (candidates.first as Map<String, dynamic>)['content']
+                    as Map<String, dynamic>?;
+            final parts = content?['parts'] as List<dynamic>?;
+            if (parts != null && parts.isNotEmpty) {
+              final aiText =
+                  ((parts.first as Map<String, dynamic>)['text'] as String?)
+                      ?.trim();
+              if (aiText != null && aiText.isNotEmpty) {
+                return (text: aiText, aiApplied: true, error: null);
+              }
+            }
+          }
+        } else {
+          lastError = 'Vertex $model HTTP ${res.statusCode}';
+          debugPrint('Vertex Express ($model) HTTP ${res.statusCode}: ${res.body}');
+        }
+      } catch (e) {
+        lastError = e.toString();
+        debugPrint('Vertex Express ($model) error: $e');
+      }
+    }
+
+    return (text: trimmed, aiApplied: false, error: lastError);
       }
       return null;
     }
@@ -234,6 +288,59 @@ $trimmed
     } catch (e) {
       lastError = e.toString();
       debugPrint('Gemini models list error: $e');
+    }
+
+    // Vertex AI Express Mode fallback (supports `AQ.` keys issued via Vertex AI)
+    for (final model in const ['gemini-2.5-flash', 'gemini-2.0-flash']) {
+      try {
+        final uri = Uri.parse(
+          'https://aiplatform.googleapis.com/v1/publishers/google/models/$model:generateContent?key=$geminiApiKey',
+        );
+        final res = await http
+            .post(
+              uri,
+              headers: {'Content-Type': 'application/json'},
+              body: jsonEncode({
+                'contents': [
+                  {
+                    'role': 'user',
+                    'parts': [
+                      {'text': prompt}
+                    ]
+                  }
+                ],
+                'generationConfig': {
+                  'temperature': 0.2,
+                  'maxOutputTokens': 1024,
+                }
+              }),
+            )
+            .timeout(const Duration(seconds: 20));
+        if (res.statusCode == 200) {
+          final decoded = jsonDecode(res.body) as Map<String, dynamic>;
+          final candidates = decoded['candidates'] as List<dynamic>?;
+          if (candidates != null && candidates.isNotEmpty) {
+            final content =
+                (candidates.first as Map<String, dynamic>)['content']
+                    as Map<String, dynamic>?;
+            final parts = content?['parts'] as List<dynamic>?;
+            if (parts != null && parts.isNotEmpty) {
+              final aiText =
+                  ((parts.first as Map<String, dynamic>)['text'] as String?)
+                      ?.trim();
+              if (aiText != null && aiText.isNotEmpty) {
+                return (text: aiText, aiApplied: true, error: null);
+              }
+            }
+          }
+        } else {
+          lastError = 'Vertex $model HTTP ${res.statusCode}';
+          debugPrint('Vertex Express ($model) HTTP ${res.statusCode}: ${res.body}');
+        }
+      } catch (e) {
+        lastError = e.toString();
+        debugPrint('Vertex Express ($model) error: $e');
+      }
     }
 
     return (text: trimmed, aiApplied: false, error: lastError);

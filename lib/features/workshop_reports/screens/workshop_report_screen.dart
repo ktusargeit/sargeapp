@@ -64,8 +64,8 @@ class WorkshopReportScreen extends ConsumerStatefulWidget {
 
 class _WorkshopReportScreenState extends ConsumerState<WorkshopReportScreen> {
   static const List<String> _workshops = [
-    'Otopark Atölyesi',
-    'Hukuk Atölyesi',
+    'SARGE MTA Atölyesi',
+    'SARGE Yazılım Mühendisliği Atölyesi',
   ];
 
   String _selectedWorkshop = _workshops.first;
