@@ -119,6 +119,19 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
       ),
       body: itemsAsync.when(
         data: (items) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (!context.mounted) return;
+            for (final item in items) {
+              final raw = item.imageUrl;
+              if (raw == null || raw.isEmpty) continue;
+              final firstUrl = raw.split(RegExp(r',\s*|\n')).first.trim();
+              if (firstUrl.isNotEmpty) {
+                SafeNetworkImage.prewarmUrl(context, firstUrl,
+                    targetWidth: 480);
+              }
+            }
+          });
+
           // Build location→category map so category filtering works even for
           // items that predate the denormalized `locationCategoryId` field.
           final locations =

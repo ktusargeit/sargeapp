@@ -68,9 +68,9 @@ void main() async {
   // Bound the in-memory decoded image cache so iOS Safari Web (which has a
   // strict ~256MB WebGL/Canvas memory cap) never runs out of texture memory and
   // renders black boxes.
-  PaintingBinding.instance.imageCache.maximumSize = kIsWeb ? 60 : 120;
+  PaintingBinding.instance.imageCache.maximumSize = kIsWeb ? 80 : 600;
   PaintingBinding.instance.imageCache.maximumSizeBytes =
-      (kIsWeb ? 40 : 80) << 20;
+      (kIsWeb ? 50 : 200) << 20;
 
   try {
     await dotenv.load(fileName: ".env");

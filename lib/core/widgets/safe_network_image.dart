@@ -1,6 +1,7 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
+import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import '../theme/app_colors.dart';
 
 /// Universal safe network image widget with local disk caching (native) and
@@ -44,9 +45,22 @@ class SafeNetworkImage extends StatelessWidget {
   static DateTime? _proxyCircuitOpenUntil;
 
   static const int _maxTrackedUrls = 500;
-  static const int _maxPrewarmedUrls = 1000;
+  static const int _maxPrewarmedUrls = 2000;
   static const int _proxyCircuitThreshold = 5;
   static const Duration _proxyCircuitCooldown = Duration(minutes: 2);
+
+  /// Long-lived disk cache (365 days, 2000 images) so downloaded images are
+  /// stored once on device and never re-fetched until a new URL is uploaded.
+  static final CacheManager persistentCacheManager = CacheManager(
+    Config(
+      'sarge_persistent_images_v1',
+      stalePeriod: const Duration(days: 365),
+      maxNrOfCacheObjects: 2000,
+    ),
+  );
+
+  static String _diskCacheKey(String cleanUrl, int bucket) =>
+      'sarge_img_${cleanUrl}_$bucket';
 
   /// Cleans and validates a raw image URL, returning `''` for empty/invalid
   /// values, upgrading known HTTP image hosts to HTTPS (avoiding web mixed
@@ -198,6 +212,7 @@ class SafeNetworkImage extends StatelessWidget {
     final primaryUrl = optimizeUrl(cleanUrl, bucket);
     _prewarmSingleUrl(
       context,
+      cleanUrl: cleanUrl,
       fetchUrl: primaryUrl,
       fallbackUrl: primaryUrl != cleanUrl ? cleanUrl : null,
       bucket: bucket,
@@ -206,11 +221,12 @@ class SafeNetworkImage extends StatelessWidget {
 
   static void _prewarmSingleUrl(
     BuildContext context, {
+    required String cleanUrl,
     required String fetchUrl,
     required String? fallbackUrl,
     required int bucket,
   }) {
-    final cacheKey = '${fetchUrl}_$bucket';
+    final cacheKey = _diskCacheKey(cleanUrl, bucket);
     if (_prewarmedUrls.length >= _maxPrewarmedUrls) {
       _prewarmedUrls.clear();
     }
@@ -223,6 +239,8 @@ class SafeNetworkImage extends StatelessWidget {
             null,
             CachedNetworkImageProvider(
               fetchUrl,
+              cacheKey: cacheKey,
+              cacheManager: persistentCacheManager,
               maxWidth: fallbackUrl != null ? bucket : 1280,
             ),
           );
@@ -233,6 +251,7 @@ class SafeNetworkImage extends StatelessWidget {
         if (context.mounted) {
           _prewarmSingleUrl(
             context,
+            cleanUrl: cleanUrl,
             fetchUrl: fallbackUrl,
             fallbackUrl: null,
             bucket: bucket,
@@ -340,9 +359,12 @@ class SafeNetworkImage extends StatelessWidget {
           },
         );
       } else {
+        final diskKey = _diskCacheKey(cleanUrl, targetCacheWidth);
         child = CachedNetworkImage(
-          key: ValueKey('native_img_$primaryUrl'),
+          key: ValueKey('native_img_$diskKey'),
           imageUrl: primaryUrl,
+          cacheKey: diskKey,
+          cacheManager: persistentCacheManager,
           width: effectiveWidth,
           height: effectiveHeight,
           fit: fit,
@@ -371,8 +393,10 @@ class SafeNetworkImage extends StatelessWidget {
             if (isProxied) {
               _recordProxyFailure(cleanUrl);
               return CachedNetworkImage(
-                key: ValueKey('native_img_fallback_$cleanUrl'),
+                key: ValueKey('native_img_fallback_$diskKey'),
                 imageUrl: cleanUrl,
+                cacheKey: diskKey,
+                cacheManager: persistentCacheManager,
                 width: effectiveWidth,
                 height: effectiveHeight,
                 fit: fit,
