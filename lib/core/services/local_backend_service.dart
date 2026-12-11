@@ -401,6 +401,7 @@ class LocalBackend {
         await runCleaningWeekNotify();
         await runWeeklyReset(user.uid, skipRoleCheck: true);
         await cleanupGhostTeamAndUnitMembers();
+        await syncUsersTeamNames();
       }
     } catch (e) {
       debugPrint('runScheduledJobs check failed: $e');
@@ -461,6 +462,92 @@ class LocalBackend {
       await FirestoreCacheService.markPeriodicTaskRan(taskKey);
     } catch (e) {
       debugPrint('cleanupGhostTeamAndUnitMembers skipped: $e');
+    }
+  }
+
+  /// Syncs human-readable `teamNames` onto every `users/{uid}` document in
+  /// Firestore based on active team memberships (`teams.memberIds` and
+  /// `users.teamIds`) so admins viewing Firebase Console see team names
+  /// directly alongside `teamIds`.
+  static Future<void> syncUsersTeamNames() async {
+    const taskKey = 'sync_users_team_names_v1';
+    if (!await FirestoreCacheService.shouldRunPeriodicTask(
+      taskKey,
+      minInterval: const Duration(hours: 12),
+    )) {
+      return;
+    }
+    try {
+      final teamsSnap = await _db
+          .collection('teams')
+          .get(const GetOptions(source: Source.server));
+      if (teamsSnap.metadata.isFromCache) return;
+
+      final teamNameById = <String, String>{};
+      final teamIdsByUser = <String, Set<String>>{};
+      for (final doc in teamsSnap.docs) {
+        final data = doc.data();
+        final name = (data['name'] as String?)?.trim() ?? '';
+        if (name.isEmpty) continue;
+        teamNameById[doc.id] = name;
+        final memberIds = (data['memberIds'] as List?)
+                ?.map((e) => e.toString())
+                .toList() ??
+            const <String>[];
+        for (final uid in memberIds) {
+          teamIdsByUser.putIfAbsent(uid, () => <String>{}).add(doc.id);
+        }
+      }
+
+      final usersSnap = await _db
+          .collection('users')
+          .get(const GetOptions(source: Source.server));
+      if (usersSnap.metadata.isFromCache) return;
+
+      WriteBatch batch = _db.batch();
+      int ops = 0;
+
+      for (final doc in usersSnap.docs) {
+        final data = doc.data();
+        final userTeamIds = <String>{
+          ...?((data['teamIds'] as List?)?.map((e) => e.toString())),
+          ...?(teamIdsByUser[doc.id]),
+        };
+        final expectedNames = userTeamIds
+            .map((id) => teamNameById[id])
+            .whereType<String>()
+            .toSet()
+            .toList()
+          ..sort();
+
+        final existingNames = (data['teamNames'] as List?)
+                ?.map((e) => e.toString())
+                .toList() ??
+            const <String>[];
+
+        final same = existingNames.length == expectedNames.length &&
+            List.generate(
+              expectedNames.length,
+              (i) => existingNames[i] == expectedNames[i],
+            ).every((eq) => eq);
+
+        if (!same || !data.containsKey('teamNames')) {
+          batch.update(doc.reference, {'teamNames': expectedNames});
+          ops++;
+          if (ops >= 400) {
+            await batch.commit();
+            batch = _db.batch();
+            ops = 0;
+          }
+        }
+      }
+
+      if (ops > 0) {
+        await batch.commit();
+      }
+      await FirestoreCacheService.markPeriodicTaskRan(taskKey);
+    } catch (e) {
+      debugPrint('syncUsersTeamNames skipped: $e');
     }
   }
 

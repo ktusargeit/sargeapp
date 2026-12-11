@@ -58,6 +58,14 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
         SnackBar(
             content: Text(_mapAuthError(e)), backgroundColor: AppColors.error),
       );
+    } catch (e) {
+      if (!mounted) return;
+      TopSnackBar.showSnackBar(
+        context,
+        SnackBar(
+            content: Text('Kayıt başarısız: $e'),
+            backgroundColor: AppColors.error),
+      );
     } finally {
       if (mounted) setState(() => _loading = false);
     }

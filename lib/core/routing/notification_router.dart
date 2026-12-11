@@ -30,6 +30,8 @@ String locationForNotificationType(String? type, {String? relatedId}) {
       return id != null ? '/cleaning/week/$id' : '/cleaning';
     case 'store_order':
       return id != null ? '/store/order-detail/$id' : '/store/orders';
+    case 'pending_approval':
+      return '/admin';
     default:
       return '/dashboard';
   }

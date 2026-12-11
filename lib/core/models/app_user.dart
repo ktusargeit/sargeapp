@@ -45,6 +45,7 @@ class AppUser {
   final String? department;
   final String? className;
   final List<String> teamIds;
+  final List<String> teamNames;
   final List<String> pastTeamIds;
   final List<Map<String, dynamic>> pastTeams;
   final List<Map<String, dynamic>> links;
@@ -83,6 +84,7 @@ class AppUser {
     this.department,
     this.className,
     this.teamIds = const [],
+    this.teamNames = const [],
     this.pastTeamIds = const [],
     this.pastTeams = const [],
     this.links = const [],
@@ -190,6 +192,7 @@ class AppUser {
   }
 
   String? get activeTeamName {
+    if (teamNames.isNotEmpty) return teamNames.first;
     if (teamIds.isEmpty) return null;
     return teamIds.first;
   }
@@ -246,6 +249,9 @@ class AppUser {
       className: data['className'] as String?,
       teamIds: (data['teamIds'] as List?)?.map((e) => e.toString()).toList() ??
           const [],
+      teamNames:
+          (data['teamNames'] as List?)?.map((e) => e.toString()).toList() ??
+              const [],
       pastTeamIds:
           (data['pastTeamIds'] as List?)?.map((e) => e.toString()).toList() ??
               const [],

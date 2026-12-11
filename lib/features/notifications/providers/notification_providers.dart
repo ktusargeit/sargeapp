@@ -443,6 +443,38 @@ class NotificationService {
     await markRead(docId);
   }
 
+  /// Notify ONLY admins (excludes board/YK and unit leads).
+  /// Sends both Firestore notification docs and an immediate high-priority
+  /// OneSignal push so admin devices receive it even when the app is closed.
+  Future<void> notifyOnlyAdmins({
+    required String title,
+    required String body,
+    String? type,
+    String? relatedId,
+    String? senderUid,
+    String? senderName,
+  }) async {
+    final uid = senderUid ?? FirebaseAuth.instance.currentUser?.uid;
+    final snap = await _firestore
+        .collection('users')
+        .where('role', isEqualTo: 'admin')
+        .get();
+    final adminIds = snap.docs
+        .where((d) => d.data()['isSuspended'] != true)
+        .map((d) => d.id)
+        .toList();
+    if (adminIds.isEmpty) return;
+    await sendBatch(
+      recipientIds: adminIds,
+      title: title,
+      body: body,
+      type: type,
+      relatedId: relatedId,
+      senderUid: uid,
+      senderName: senderName,
+    );
+  }
+
   /// Notify admins and unit leads (used after a user submits a report,
   /// suggestion, or team application).
   Future<void> notifyAdmins({

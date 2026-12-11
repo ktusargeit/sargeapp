@@ -264,9 +264,24 @@ class TeamRepository {
   Future<void> approveTeamApplication({
     required String applicationId,
     String? teamId,
+    String? teamName,
     String? applicantUid,
     String? reviewerUid,
   }) async {
+    String? resolvedTeamName = teamName?.trim();
+    if ((resolvedTeamName == null || resolvedTeamName.isEmpty) &&
+        teamId != null &&
+        teamId.isNotEmpty) {
+      try {
+        final teamDoc =
+            await _firestore.collection('teams').doc(teamId).get();
+        final name = teamDoc.data()?['name'] as String?;
+        if (name != null && name.trim().isNotEmpty) {
+          resolvedTeamName = name.trim();
+        }
+      } catch (_) {}
+    }
+
     final batch = _firestore.batch();
     if (teamId != null &&
         teamId.isNotEmpty &&
@@ -282,6 +297,8 @@ class TeamRepository {
         _firestore.collection('users').doc(applicantUid),
         {
           'teamIds': FieldValue.arrayUnion([teamId]),
+          if (resolvedTeamName != null && resolvedTeamName.isNotEmpty)
+            'teamNames': FieldValue.arrayUnion([resolvedTeamName]),
         },
       );
     }

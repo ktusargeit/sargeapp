@@ -163,6 +163,7 @@ class LocalCacheService {
       'department': u.department,
       'className': u.className,
       'teamIds': u.teamIds,
+      'teamNames': u.teamNames,
       'pastTeamIds': u.pastTeamIds,
       'pastTeams': _sanitizeListOfMaps(u.pastTeams),
       'links': _sanitizeListOfMaps(u.links),
@@ -196,6 +197,9 @@ class LocalCacheService {
       className: data['className'] as String?,
       teamIds: (data['teamIds'] as List?)?.map((e) => e.toString()).toList() ??
           const [],
+      teamNames:
+          (data['teamNames'] as List?)?.map((e) => e.toString()).toList() ??
+              const [],
       pastTeamIds:
           (data['pastTeamIds'] as List?)?.map((e) => e.toString()).toList() ??
               const [],

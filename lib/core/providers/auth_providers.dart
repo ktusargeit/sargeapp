@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../models/app_user.dart';
 import '../services/local_backend_service.dart';
 import '../services/local_cache_service.dart';
+import '../../features/notifications/providers/notification_providers.dart';
 
 /// Raw Firebase Auth instance
 final firebaseAuthProvider =
@@ -61,6 +62,13 @@ final currentAppUserProvider = StreamProvider<AppUser?>((ref) async* {
 
   await for (final doc in stream) {
     if (!doc.exists) {
+      // Never sign out while signUp/signIn/account-mutation is creating or
+      // verifying the user's Firestore document (fixes "No user currently
+      // signed in." race condition on Android during registration).
+      if (AuthController.accountMutationInProgress ||
+          AuthController.signInCheckInProgress) {
+        continue;
+      }
       // Only sign out when the server confirms the user document was deleted;
       // an offline cold cache miss must never force a sign-out.
       if (!doc.metadata.isFromCache) {
@@ -262,48 +270,78 @@ class AuthController {
     required String password,
     required String displayName,
   }) async {
-    final cred = await _auth.createUserWithEmailAndPassword(
-      email: email.trim(),
-      password: password,
-    );
-    final uid = cred.user!.uid;
-    await cred.user!.updateDisplayName(displayName.trim());
+    accountMutationInProgress = true;
+    signInCheckInProgress = true;
+    try {
+      await LocalCacheService.clearAllUserCaches();
+      final cred = await _auth.createUserWithEmailAndPassword(
+        email: email.trim(),
+        password: password,
+      );
+      final uid = cred.user!.uid;
+      await cred.user!.updateDisplayName(displayName.trim());
 
-    final userDoc = _firestore.collection('users').doc(uid);
-    final existing = await userDoc.get();
-    if (!existing.exists) {
-      try {
-        await userDoc.set({
-          'email': email.trim(),
-          'displayName': displayName.trim(),
-          'role': 'member',
-          // NEW SIGN-UPS WAIT FOR ADMIN APPROVAL. The user lands on
-          // [PendingApprovalScreen] until an admin flips this to 'approved'.
-          // Legacy documents have no such field at all and are read as
-          // 'approved' (see AppUser.fromDoc), so existing members keep access.
-          'approvalStatus': approvalPending,
-          'points': 0,
-          'weeklyPoints': 0,
-          'prevWeeklyPoints': 0,
-          'teamPoints': <String, int>{},
-          'photoUrl': null,
-          'bio': null,
-          'department': null,
-          'className': null,
-          'teamIds': <String>[],
-          'pastTeamIds': <String>[],
-          'pastTeams': <Map<String, dynamic>>[],
-          'links': <Map<String, dynamic>>[],
-          'pastExperiences': <Map<String, dynamic>>[],
-          'awards': <Map<String, dynamic>>[],
-          'inWorkshop': false,
-          'createdAt': FieldValue.serverTimestamp(),
-        });
-      } catch (e) {
-        // Clean up orphaned auth account
-        await cred.user?.delete();
-        rethrow;
+      final userDoc = _firestore.collection('users').doc(uid);
+      final existing = await userDoc.get();
+      if (!existing.exists) {
+        try {
+          await userDoc.set({
+            'email': email.trim(),
+            'displayName': displayName.trim(),
+            'role': 'member',
+            // NEW SIGN-UPS WAIT FOR ADMIN APPROVAL. The user lands on
+            // [PendingApprovalScreen] until an admin flips this to 'approved'.
+            // Legacy documents have no such field at all and are read as
+            // 'approved' (see AppUser.fromDoc), so existing members keep access.
+            'approvalStatus': approvalPending,
+            'points': 0,
+            'weeklyPoints': 0,
+            'prevWeeklyPoints': 0,
+            'teamPoints': <String, int>{},
+            'photoUrl': null,
+            'bio': null,
+            'department': null,
+            'className': null,
+            'teamIds': <String>[],
+            'teamNames': <String>[],
+            'pastTeamIds': <String>[],
+            'pastTeams': <Map<String, dynamic>>[],
+            'links': <Map<String, dynamic>>[],
+            'pastExperiences': <Map<String, dynamic>>[],
+            'awards': <Map<String, dynamic>>[],
+            'inWorkshop': false,
+            'createdAt': FieldValue.serverTimestamp(),
+          });
+          // Notify ONLY admins immediately (OneSignal push + Firestore) when
+          // a new member enters the pending approval queue.
+          unawaited(
+            NotificationService(_firestore)
+                .notifyOnlyAdmins(
+                  title: 'Yeni Kayıt Onayı Bekliyor',
+                  body:
+                      '${displayName.trim()} (${email.trim()}) kayıt oldu ve onay bekliyor.',
+                  type: 'pending_approval',
+                  relatedId: uid,
+                  senderUid: uid,
+                  senderName: displayName.trim(),
+                )
+                .catchError((_) {}),
+          );
+        } catch (e) {
+          // Clean up orphaned auth account
+          await cred.user?.delete();
+          rethrow;
+        }
       }
+
+      accountMutationInProgress = false;
+      signInCheckInProgress = false;
+      _ref.invalidate(currentAppUserProvider);
+      _ref.invalidate(pendingApprovalsProvider);
+      _ref.invalidate(allUsersProvider);
+    } finally {
+      accountMutationInProgress = false;
+      signInCheckInProgress = false;
     }
   }
 

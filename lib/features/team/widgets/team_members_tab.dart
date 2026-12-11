@@ -89,6 +89,8 @@ class _TeamMembersTabState extends ConsumerState<TeamMembersTab> {
                           firestore.collection('users').doc(user.uid),
                           {
                             'teamIds': FieldValue.arrayUnion([widget.team.id]),
+                            'teamNames':
+                                FieldValue.arrayUnion([widget.team.name]),
                           },
                         );
                         await batch.commit();
@@ -362,6 +364,7 @@ class TeamMemberRow extends ConsumerWidget {
         });
         batch.update(firestore.collection('users').doc(user.uid), {
           'teamIds': FieldValue.arrayRemove([team.id]),
+          'teamNames': FieldValue.arrayRemove([team.name]),
         });
         await batch.commit();
         if (context.mounted) {
