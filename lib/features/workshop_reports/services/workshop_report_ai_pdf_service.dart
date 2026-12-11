@@ -123,67 +123,117 @@ Ham Not:
 $trimmed
 ''';
 
-    const models = ['gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-1.5-flash'];
+    const preferredModels = [
+      'gemini-flash-latest',
+      'gemini-2.5-flash',
+      'gemini-2.5-flash-lite',
+      'gemini-2.0-flash',
+    ];
     String? lastError;
 
-    for (final model in models) {
-      try {
-        final uri = Uri.parse(
-          'https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent',
-        );
-
-        final res = await http
-            .post(
-              uri,
-              headers: {
-                'Content-Type': 'application/json',
-                'x-goog-api-key': geminiApiKey,
-              },
-              body: jsonEncode({
-                'contents': [
-                  {
-                    'parts': [
-                      {'text': prompt}
-                    ]
-                  }
-                ],
-                'generationConfig': {
-                  'temperature': 0.2,
-                  'maxOutputTokens': 1024,
+    Future<({String text, bool aiApplied, String? error})?> tryModel(
+        String modelPath) async {
+      final cleanPath =
+          modelPath.startsWith('models/') ? modelPath : 'models/$modelPath';
+      final uri = Uri.parse(
+        'https://generativelanguage.googleapis.com/v1beta/$cleanPath:generateContent',
+      );
+      final res = await http
+          .post(
+            uri,
+            headers: {
+              'Content-Type': 'application/json',
+              'x-goog-api-key': geminiApiKey,
+            },
+            body: jsonEncode({
+              'contents': [
+                {
+                  'parts': [
+                    {'text': prompt}
+                  ]
                 }
-              }),
-            )
-            .timeout(const Duration(seconds: 20));
-
-        if (res.statusCode == 200) {
-          final decoded = jsonDecode(res.body) as Map<String, dynamic>;
-          final candidates = decoded['candidates'] as List<dynamic>?;
-          if (candidates != null && candidates.isNotEmpty) {
-            final content =
-                (candidates.first as Map<String, dynamic>)['content']
-                    as Map<String, dynamic>?;
-            final parts = content?['parts'] as List<dynamic>?;
-            if (parts != null && parts.isNotEmpty) {
-              final aiText =
-                  ((parts.first as Map<String, dynamic>)['text'] as String?)
-                      ?.trim();
-              if (aiText != null && aiText.isNotEmpty) {
-                return (text: aiText, aiApplied: true, error: null);
+              ],
+              'generationConfig': {
+                'temperature': 0.2,
+                'maxOutputTokens': 1024,
               }
+            }),
+          )
+          .timeout(const Duration(seconds: 20));
+
+      if (res.statusCode == 200) {
+        final decoded = jsonDecode(res.body) as Map<String, dynamic>;
+        final candidates = decoded['candidates'] as List<dynamic>?;
+        if (candidates != null && candidates.isNotEmpty) {
+          final content =
+              (candidates.first as Map<String, dynamic>)['content']
+                  as Map<String, dynamic>?;
+          final parts = content?['parts'] as List<dynamic>?;
+          if (parts != null && parts.isNotEmpty) {
+            final aiText =
+                ((parts.first as Map<String, dynamic>)['text'] as String?)
+                    ?.trim();
+            if (aiText != null && aiText.isNotEmpty) {
+              return (text: aiText, aiApplied: true, error: null);
             }
           }
-          lastError = '$model boş yanıt döndürdü.';
-        } else {
-          lastError = '$model HTTP ${res.statusCode}';
-          debugPrint('Gemini AI ($model) HTTP ${res.statusCode}: ${res.body}');
-          if (res.statusCode == 401 || res.statusCode == 403) {
-            break;
-          }
         }
+        lastError = '$cleanPath boş yanıt döndürdü.';
+        return null;
+      }
+
+      lastError = '$cleanPath HTTP ${res.statusCode}';
+      debugPrint('Gemini AI ($cleanPath) HTTP ${res.statusCode}: ${res.body}');
+      if (res.statusCode == 401 || res.statusCode == 403) {
+        return (text: trimmed, aiApplied: false, error: lastError);
+      }
+      return null;
+    }
+
+    for (final model in preferredModels) {
+      try {
+        final result = await tryModel(model);
+        if (result != null) return result;
       } catch (e) {
         lastError = e.toString();
         debugPrint('Gemini AI ($model) proofread error: $e');
       }
+    }
+
+    // Dynamic fallback: query available models for this API key and pick the
+    // first active Flash/Gemini model supporting generateContent.
+    try {
+      final listRes = await http.get(
+        Uri.parse('https://generativelanguage.googleapis.com/v1beta/models'),
+        headers: {'x-goog-api-key': geminiApiKey},
+      ).timeout(const Duration(seconds: 15));
+
+      if (listRes.statusCode == 200) {
+        final decoded = jsonDecode(listRes.body) as Map<String, dynamic>;
+        final modelsList = decoded['models'] as List<dynamic>? ?? [];
+        final candidates = <String>[];
+        for (final m in modelsList) {
+          if (m is! Map<String, dynamic>) continue;
+          final name = m['name'] as String? ?? '';
+          final methods = m['supportedGenerationMethods'] as List<dynamic>? ?? [];
+          if (name.contains('gemini') && methods.contains('generateContent')) {
+            if (name.contains('flash')) {
+              candidates.insert(0, name);
+            } else {
+              candidates.add(name);
+            }
+          }
+        }
+        for (final dynamicModel in candidates.take(4)) {
+          final result = await tryModel(dynamicModel);
+          if (result != null) return result;
+        }
+      } else {
+        lastError = 'Modeller listelenemedi: HTTP ${listRes.statusCode}';
+      }
+    } catch (e) {
+      lastError = e.toString();
+      debugPrint('Gemini models list error: $e');
     }
 
     return (text: trimmed, aiApplied: false, error: lastError);
