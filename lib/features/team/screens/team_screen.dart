@@ -528,8 +528,43 @@ class _TeamScreenState extends ConsumerState<TeamScreen>
                           itemBuilder: (_, i) {
                             final team = availableTeams[i];
                             return ListTile(
-                              leading: const Icon(Icons.groups_outlined,
-                                  color: AppColors.teamOrange),
+                              leading: Container(
+                                width: 42,
+                                height: 42,
+                                decoration: BoxDecoration(
+                                  color: AppColors.surface2,
+                                  borderRadius: BorderRadius.circular(10),
+                                  border: Border.all(
+                                    color: AppColors.teamOrange
+                                        .withValues(alpha: 0.3),
+                                  ),
+                                ),
+                                child: ClipRRect(
+                                  borderRadius: BorderRadius.circular(9),
+                                  child: team.photoUrl != null &&
+                                          team.photoUrl!.isNotEmpty
+                                      ? SafeNetworkImage(
+                                          url: team.photoUrl,
+                                          width: 42,
+                                          height: 42,
+                                          fit: BoxFit.cover,
+                                          errorWidget: const Center(
+                                            child: Icon(
+                                              Icons.groups_outlined,
+                                              size: 22,
+                                              color: AppColors.teamOrange,
+                                            ),
+                                          ),
+                                        )
+                                      : const Center(
+                                          child: Icon(
+                                            Icons.groups_outlined,
+                                            size: 22,
+                                            color: AppColors.teamOrange,
+                                          ),
+                                        ),
+                                ),
+                              ),
                               title: Text(team.name),
                               subtitle: Text('${team.memberIds.length} üye',
                                   style: TextStyle(

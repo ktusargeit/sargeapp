@@ -3,8 +3,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../inventory/screens/inventory_screen.dart';
 import '../../cleaning/screens/cleaning_main_screen.dart';
+import '../../workshop_reports/screens/workshop_report_screen.dart';
 
-/// "KULÜP" tab container: two top tabs — Temizlik and Malzemeler.
+/// "KULÜP" tab container: Temizlik, Malzemeler, and Atölye Raporu.
 ///
 /// Replaces the old top-level "Depo" screen. All existing inventory
 /// functionality lives under "Malzemeler".
@@ -24,9 +25,9 @@ class _ClubScreenState extends ConsumerState<ClubScreen>
   void initState() {
     super.initState();
     _tabController = TabController(
-      length: 2,
+      length: 3,
       vsync: this,
-      initialIndex: widget.initialIndex,
+      initialIndex: widget.initialIndex.clamp(0, 2),
     );
   }
 
@@ -51,6 +52,7 @@ class _ClubScreenState extends ConsumerState<ClubScreen>
           tabs: const [
             Tab(icon: Icon(Icons.cleaning_services_outlined), text: 'Temizlik'),
             Tab(icon: Icon(Icons.inventory_2_outlined), text: 'Malzemeler'),
+            Tab(icon: Icon(Icons.assignment_outlined), text: 'Atölye Raporu'),
           ],
         ),
       ),
@@ -59,6 +61,7 @@ class _ClubScreenState extends ConsumerState<ClubScreen>
         children: const [
           CleaningMainScreen(),
           InventoryScreen(),
+          WorkshopReportScreen(),
         ],
       ),
     );

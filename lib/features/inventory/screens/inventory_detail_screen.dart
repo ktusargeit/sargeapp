@@ -228,9 +228,20 @@ class _ItemDetailView extends ConsumerWidget {
           ElevatedButton.icon(
             onPressed: () => _startUsing(context, ref),
             icon: const Icon(Icons.play_arrow),
-            label: const Text('Kullanıyorum'),
+            label: const Text('Şu Anda Kullanıyorum'),
             style: ElevatedButton.styleFrom(
                 backgroundColor: AppColors.depoAccent),
+          ),
+        if (inUse && !isMine)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: ElevatedButton.icon(
+              onPressed: null,
+              icon: const Icon(Icons.lock_outline),
+              label: Text(
+                'Şu an ${item.usedByName?.isNotEmpty == true ? item.usedByName : 'başka bir üye'} kullanıyor',
+              ),
+            ),
           ),
         if (canEnd)
           ElevatedButton.icon(

@@ -227,7 +227,18 @@ service cloud.firestore {
       allow write: if isActiveUser();
     }
 
-    // ---------- APP CONFIG (FORCE UPDATE) ----------
+    // ---------- WORKSHOP ATTENDANCE & REPORTS ----------
+    match /workshop_reports/{id} {
+      allow read: if isNotSuspended();
+      allow write: if isActiveUser();
+    }
+
+    // ---------- APP CONFIG (FORCE UPDATE & INTEGRATIONS) ----------
+    match /app_config/integrations {
+      allow read: if isActiveUser();
+      allow write: if isActiveUser() && currentUserRole() == 'admin';
+    }
+
     // Readable before login so even unauthenticated / outdated clients receive
     // the mandatory minimum version; writable only by active admins.
     match /app_config/{docId} {
