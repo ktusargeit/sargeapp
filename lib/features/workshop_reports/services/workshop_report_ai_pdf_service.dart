@@ -22,11 +22,13 @@ class WorkshopIntegrationsConfig {
 
 class DriveUploadResult {
   final String status; // 'uploaded' | 'pending_config' | 'error'
+  final String? fileId;
   final String? fileUrl;
   final String? error;
 
   const DriveUploadResult({
     required this.status,
+    this.fileId,
     this.fileUrl,
     this.error,
   });
@@ -45,7 +47,7 @@ class WorkshopReportAiPdfService {
   }
 
   /// Loads AI & Google Drive integration settings from Firestore
-  /// `app_config/integrations` with fallback to `.env`.
+  /// `app_config/integrations` (server-first) with fallback to `.env`.
   static Future<WorkshopIntegrationsConfig> loadConfig(
       FirebaseFirestore firestore) async {
     var geminiKey = _readEnv('GEMINI_API_KEY');
@@ -86,7 +88,7 @@ class WorkshopReportAiPdfService {
   }
 
   /// Fixes Turkish spelling, punctuation, and grammar using Gemini AI.
-  /// Falls back to the original text if API key is missing or request fails.
+  /// Supports both `AQ.` and `AIza` keys via `x-goog-api-key` header.
   static Future<({String text, bool aiApplied, String? error})> proofreadWithAi({
     required String rawNotes,
     required String userName,
@@ -174,7 +176,6 @@ $trimmed
         } else {
           lastError = '$model HTTP ${res.statusCode}';
           debugPrint('Gemini AI ($model) HTTP ${res.statusCode}: ${res.body}');
-          // If auth error (401/403), no need to retry other models.
           if (res.statusCode == 401 || res.statusCode == 403) {
             break;
           }
@@ -229,7 +230,8 @@ $trimmed
     return '${safeName}_${dateKey}_${safeTeam}_rapor.pdf';
   }
 
-  /// Builds a clean Turkish-supported PDF document for the workshop report.
+  /// Builds a clean, simple white-background PDF report with the SARGE logo
+  /// in the top-left corner and optional attached photos.
   static Future<Uint8List> buildReportPdf({
     required String userName,
     required String teamName,
@@ -239,11 +241,30 @@ $trimmed
     required String exitTime,
     required String correctedNotes,
     required String fileName,
+    List<Uint8List> photoBytes = const [],
   }) async {
     final regularData = await rootBundle.load('assets/fonts/arial.ttf');
     final boldData = await rootBundle.load('assets/fonts/arialbd.ttf');
     final fontRegular = pw.Font.ttf(regularData);
     final fontBold = pw.Font.ttf(boldData);
+
+    pw.MemoryImage? logoImage;
+    try {
+      final logoData =
+          await rootBundle.load('assets/images/sarge_report_logo.jpg');
+      logoImage = pw.MemoryImage(logoData.buffer.asUint8List());
+    } catch (e) {
+      debugPrint('Report logo load error: $e');
+    }
+
+    final embeddedPhotos = <pw.MemoryImage>[];
+    for (final bytes in photoBytes) {
+      try {
+        if (bytes.isNotEmpty) {
+          embeddedPhotos.add(pw.MemoryImage(bytes));
+        }
+      } catch (_) {}
+    }
 
     final doc = pw.Document(
       theme: pw.ThemeData.withFont(
@@ -257,101 +278,146 @@ $trimmed
         pageFormat: PdfPageFormat.a4,
         margin: const pw.EdgeInsets.all(36),
         build: (context) => [
-          pw.Container(
-            padding: const pw.EdgeInsets.all(16),
-            decoration: pw.BoxDecoration(
-              color: PdfColor.fromHex('#141A24'),
-              borderRadius: pw.BorderRadius.circular(8),
-            ),
-            child: pw.Row(
-              mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
-              crossAxisAlignment: pw.CrossAxisAlignment.center,
-              children: [
-                pw.Column(
+          // Simple Header: SARGE logo on top-left, title & date next to it
+          pw.Row(
+            crossAxisAlignment: pw.CrossAxisAlignment.center,
+            children: [
+              if (logoImage != null) ...[
+                pw.ClipRRect(
+                  horizontalRadius: 6,
+                  verticalRadius: 6,
+                  child: pw.Image(logoImage, width: 52, height: 52),
+                ),
+                pw.SizedBox(width: 14),
+              ],
+              pw.Expanded(
+                child: pw.Column(
                   crossAxisAlignment: pw.CrossAxisAlignment.start,
                   children: [
                     pw.Text(
                       'SARGE KULÜBÜ',
                       style: pw.TextStyle(
                         font: fontBold,
-                        fontSize: 18,
-                        color: PdfColor.fromHex('#F5A623'),
+                        fontSize: 16,
+                        color: PdfColors.black,
                       ),
                     ),
-                    pw.SizedBox(height: 4),
+                    pw.SizedBox(height: 2),
                     pw.Text(
-                      'Günlük Atölye Katılım ve Çalışma Raporu',
+                      'Günlük Atölye Çalışma Raporu',
                       style: pw.TextStyle(
                         font: fontRegular,
-                        fontSize: 12,
-                        color: PdfColors.white,
+                        fontSize: 11,
+                        color: PdfColors.grey700,
                       ),
                     ),
                   ],
                 ),
-                pw.Text(
-                  dateDisplay,
-                  style: pw.TextStyle(
-                    font: fontBold,
-                    fontSize: 13,
-                    color: PdfColors.white,
-                  ),
+              ),
+              pw.Text(
+                dateDisplay,
+                style: pw.TextStyle(
+                  font: fontBold,
+                  fontSize: 11,
+                  color: PdfColors.grey800,
                 ),
-              ],
-            ),
+              ),
+            ],
           ),
-          pw.SizedBox(height: 20),
+          pw.SizedBox(height: 12),
+          pw.Divider(color: PdfColors.grey400, thickness: 0.8),
+          pw.SizedBox(height: 14),
+
+          // Simple metadata table
           pw.Table(
-            border: pw.TableBorder.all(color: PdfColors.grey300, width: 0.8),
+            border: pw.TableBorder.all(color: PdfColors.grey300, width: 0.6),
             columnWidths: {
               0: const pw.FlexColumnWidth(2),
               1: const pw.FlexColumnWidth(4),
             },
             children: [
-              _tableRow('Üye Adı', userName, fontBold, fontRegular),
+              _tableRow('Üye', userName, fontBold, fontRegular),
               _tableRow('Takım', teamName, fontBold, fontRegular),
               _tableRow('Atölye', workshop, fontBold, fontRegular),
               _tableRow('Tarih', dateDisplay, fontBold, fontRegular),
-              _tableRow('Kulübe Geliş Saati', entryTime, fontBold, fontRegular),
-              _tableRow('Kulüpten Çıkış Saati', exitTime, fontBold, fontRegular),
+              _tableRow(
+                  'Saat', '$entryTime - $exitTime', fontBold, fontRegular),
             ],
           ),
-          pw.SizedBox(height: 22),
+          pw.SizedBox(height: 18),
+
+          // Work notes
           pw.Text(
-            'YAPILAN ÇALIŞMALAR',
+            'Yapılan Çalışmalar',
             style: pw.TextStyle(
               font: fontBold,
               fontSize: 12,
-              color: PdfColor.fromHex('#141A24'),
+              color: PdfColors.black,
             ),
           ),
-          pw.SizedBox(height: 8),
+          pw.SizedBox(height: 6),
           pw.Container(
             width: double.infinity,
-            padding: const pw.EdgeInsets.all(14),
+            padding: const pw.EdgeInsets.all(12),
             decoration: pw.BoxDecoration(
-              color: PdfColors.grey100,
-              borderRadius: pw.BorderRadius.circular(6),
-              border: pw.Border.all(color: PdfColors.grey300),
+              border: pw.Border.all(color: PdfColors.grey300, width: 0.6),
+              borderRadius: pw.BorderRadius.circular(4),
             ),
             child: pw.Text(
               correctedNotes,
               style: pw.TextStyle(
                 font: fontRegular,
-                fontSize: 11,
-                lineSpacing: 4,
+                fontSize: 10.5,
+                lineSpacing: 3.5,
                 color: PdfColors.black,
               ),
             ),
           ),
-          pw.SizedBox(height: 24),
-          pw.Divider(color: PdfColors.grey300),
-          pw.SizedBox(height: 6),
+
+          // Optional Photos
+          if (embeddedPhotos.isNotEmpty) ...[
+            pw.SizedBox(height: 18),
+            pw.Text(
+              'Eklenen Fotoğraflar',
+              style: pw.TextStyle(
+                font: fontBold,
+                fontSize: 12,
+                color: PdfColors.black,
+              ),
+            ),
+            pw.SizedBox(height: 8),
+            pw.Wrap(
+              spacing: 10,
+              runSpacing: 10,
+              children: embeddedPhotos
+                  .map(
+                    (img) => pw.Container(
+                      width: 240,
+                      height: 180,
+                      decoration: pw.BoxDecoration(
+                        border: pw.Border.all(
+                            color: PdfColors.grey300, width: 0.6),
+                        borderRadius: pw.BorderRadius.circular(4),
+                      ),
+                      child: pw.ClipRRect(
+                        horizontalRadius: 4,
+                        verticalRadius: 4,
+                        child: pw.Image(img, fit: pw.BoxFit.contain),
+                      ),
+                    ),
+                  )
+                  .toList(),
+            ),
+          ],
+
+          pw.SizedBox(height: 20),
+          pw.Divider(color: PdfColors.grey300, thickness: 0.5),
+          pw.SizedBox(height: 4),
           pw.Text(
-            'Dosya: $fileName  •  SARGE Mobil Uygulaması tarafından oluşturuldu.',
+            fileName,
             style: pw.TextStyle(
               font: fontRegular,
-              fontSize: 9,
+              fontSize: 8.5,
               color: PdfColors.grey600,
             ),
           ),
@@ -372,14 +438,14 @@ $trimmed
       children: [
         pw.Container(
           color: PdfColors.grey100,
-          padding: const pw.EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+          padding: const pw.EdgeInsets.symmetric(horizontal: 10, vertical: 7),
           child: pw.Text(
             label,
             style: pw.TextStyle(font: bold, fontSize: 10),
           ),
         ),
         pw.Padding(
-          padding: const pw.EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+          padding: const pw.EdgeInsets.symmetric(horizontal: 10, vertical: 7),
           child: pw.Text(
             value,
             style: pw.TextStyle(font: regular, fontSize: 10),
@@ -389,10 +455,32 @@ $trimmed
     );
   }
 
-  /// Uploads the generated PDF to Google Drive via the configured Apps Script
-  /// Web App URL, placing it inside `{parentFolderId}/{dateKey}/{fileName}`.
+  static Future<http.Response> _postAppsScript(
+      String webhookUrl, Map<String, dynamic> body) async {
+    final uri = Uri.parse(webhookUrl);
+    var res = await http
+        .post(
+          uri,
+          headers: {'Content-Type': 'application/json'},
+          body: jsonEncode(body),
+        )
+        .timeout(const Duration(seconds: 30));
+
+    if (res.statusCode == 302 || res.statusCode == 301) {
+      final redirectUrl = res.headers['location'];
+      if (redirectUrl != null && redirectUrl.isNotEmpty) {
+        res = await http
+            .get(Uri.parse(redirectUrl))
+            .timeout(const Duration(seconds: 20));
+      }
+    }
+    return res;
+  }
+
+  /// Uploads the generated PDF to Google Drive inside `{parentFolderId}/{teamName}/{fileName}`.
   static Future<DriveUploadResult> uploadPdfToDrive({
     required WorkshopIntegrationsConfig config,
+    required String teamName,
     required String dateKey,
     required String fileName,
     required Uint8List pdfBytes,
@@ -405,31 +493,14 @@ $trimmed
     }
 
     try {
-      final payload = jsonEncode({
+      final res = await _postAppsScript(config.driveWebhookUrl, {
+        'action': 'upload',
         'parentFolderId': config.driveFolderId,
+        'teamFolder': teamName,
         'dateFolder': dateKey,
         'fileName': fileName,
         'pdfBase64': base64Encode(pdfBytes),
       });
-
-      final uri = Uri.parse(config.driveWebhookUrl);
-      var res = await http
-          .post(
-            uri,
-            headers: {'Content-Type': 'application/json'},
-            body: payload,
-          )
-          .timeout(const Duration(seconds: 30));
-
-      // Google Apps Script Web Apps respond with 302 redirect to script.googleusercontent.com
-      if (res.statusCode == 302 || res.statusCode == 301) {
-        final redirectUrl = res.headers['location'];
-        if (redirectUrl != null && redirectUrl.isNotEmpty) {
-          res = await http
-              .get(Uri.parse(redirectUrl))
-              .timeout(const Duration(seconds: 20));
-        }
-      }
 
       if (res.statusCode >= 200 && res.statusCode < 300) {
         try {
@@ -437,6 +508,7 @@ $trimmed
           if (decoded['ok'] == true || decoded['success'] == true) {
             return DriveUploadResult(
               status: 'uploaded',
+              fileId: decoded['fileId'] as String?,
               fileUrl: decoded['fileUrl'] as String?,
             );
           }
@@ -445,7 +517,6 @@ $trimmed
             error: decoded['error']?.toString() ?? 'Drive yükleme hatası',
           );
         } catch (_) {
-          // If response was non-JSON 200 OK
           return const DriveUploadResult(status: 'uploaded');
         }
       }
@@ -460,5 +531,51 @@ $trimmed
         error: 'Drive bağlantısı başarısız: $e',
       );
     }
+  }
+
+  /// Moves a Drive file to trash (best-effort) when deleting a report from the app.
+  static Future<void> deletePdfFromDrive({
+    required WorkshopIntegrationsConfig config,
+    required String? fileId,
+  }) async {
+    if (config.driveWebhookUrl.isEmpty ||
+        fileId == null ||
+        fileId.isEmpty) {
+      return;
+    }
+    try {
+      await _postAppsScript(config.driveWebhookUrl, {
+        'action': 'delete',
+        'fileId': fileId,
+      });
+    } catch (e) {
+      debugPrint('Drive delete error: $e');
+    }
+  }
+
+  /// Checks which [fileIds] still exist (and are not trashed) in Google Drive.
+  /// Returns `null` if webhook is not configured or request fails.
+  static Future<Set<String>?> checkDriveFilesExist({
+    required WorkshopIntegrationsConfig config,
+    required List<String> fileIds,
+  }) async {
+    if (config.driveWebhookUrl.isEmpty || fileIds.isEmpty) return null;
+    try {
+      final res = await _postAppsScript(config.driveWebhookUrl, {
+        'action': 'check',
+        'fileIds': fileIds,
+      });
+      if (res.statusCode >= 200 && res.statusCode < 300) {
+        final decoded = jsonDecode(res.body) as Map<String, dynamic>;
+        if (decoded['ok'] == true && decoded['existingIds'] is List) {
+          return (decoded['existingIds'] as List)
+              .whereType<String>()
+              .toSet();
+        }
+      }
+    } catch (e) {
+      debugPrint('Drive check error: $e');
+    }
+    return null;
   }
 }

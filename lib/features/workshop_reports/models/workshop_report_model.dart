@@ -14,9 +14,11 @@ class WorkshopReport {
   final String rawNotes;
   final String correctedNotes;
   final String pdfFileName;
+  final String? driveFileId;
   final String? driveFileUrl;
   final String driveStatus; // 'uploaded' | 'pending_config' | 'error'
   final String? driveError;
+  final List<String> photoUrls;
   final DateTime? createdAt;
 
   const WorkshopReport({
@@ -33,14 +35,20 @@ class WorkshopReport {
     required this.rawNotes,
     required this.correctedNotes,
     required this.pdfFileName,
+    this.driveFileId,
     this.driveFileUrl,
     this.driveStatus = 'pending_config',
     this.driveError,
+    this.photoUrls = const [],
     this.createdAt,
   });
 
   factory WorkshopReport.fromDoc(DocumentSnapshot<Map<String, dynamic>> doc) {
     final data = doc.data() ?? {};
+    final rawPhotos = data['photoUrls'];
+    final photos = rawPhotos is List
+        ? rawPhotos.whereType<String>().where((e) => e.isNotEmpty).toList()
+        : const <String>[];
     return WorkshopReport(
       id: doc.id,
       userId: data['userId'] as String? ?? '',
@@ -55,9 +63,11 @@ class WorkshopReport {
       rawNotes: data['rawNotes'] as String? ?? '',
       correctedNotes: data['correctedNotes'] as String? ?? '',
       pdfFileName: data['pdfFileName'] as String? ?? '',
+      driveFileId: data['driveFileId'] as String?,
       driveFileUrl: data['driveFileUrl'] as String?,
       driveStatus: data['driveStatus'] as String? ?? 'pending_config',
       driveError: data['driveError'] as String?,
+      photoUrls: photos,
       createdAt: (data['createdAt'] as Timestamp?)?.toDate(),
     );
   }
@@ -76,9 +86,11 @@ class WorkshopReport {
       'rawNotes': rawNotes,
       'correctedNotes': correctedNotes,
       'pdfFileName': pdfFileName,
+      'driveFileId': driveFileId,
       'driveFileUrl': driveFileUrl,
       'driveStatus': driveStatus,
       'driveError': driveError,
+      'photoUrls': photoUrls,
       'createdAt': FieldValue.serverTimestamp(),
     };
   }

@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/constants/app_constants.dart';
+import '../../../core/providers/app_update_provider.dart';
 import '../../../core/providers/auth_providers.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/utils/snackbar_utils.dart';
@@ -88,19 +89,55 @@ class _AdminSettingsTabState extends ConsumerState<AdminSettingsTab> {
     }
   }
 
-  Future<void> _publishUpdateAndNotify() async {
-    final minVer = _minVersionCtrl.text.trim();
-    final minBuild = int.tryParse(_minBuildCtrl.text.trim()) ??
-        AppConstants.appBuildNumber;
+  Future<void> _publishUpdateAndNotify({bool useCurrentVersion = false}) async {
+    final minVer = useCurrentVersion
+        ? AppConstants.appVersion
+        : _minVersionCtrl.text.trim();
+    final minBuild = useCurrentVersion
+        ? AppConstants.appBuildNumber
+        : (int.tryParse(_minBuildCtrl.text.trim()) ??
+            AppConstants.appBuildNumber);
     final msg = _updateMsgCtrl.text.trim();
 
     if (minVer.isEmpty) {
       TopSnackBar.show(
         context: context,
-        message: 'Lütfen geçerli bir minimum sürüm girin (örn. 6.0.6).',
+        message: 'Lütfen geçerli bir minimum sürüm girin (örn. 6.0.7).',
         isError: true,
       );
       return;
+    }
+
+    final isNewerThanCurrent =
+        compareSemver(AppConstants.appVersion, minVer) < 0 ||
+            AppConstants.appBuildNumber < minBuild;
+    if (isNewerThanCurrent && _forceUpdate) {
+      final proceed = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Dikkat: Kilitlenme Riski!'),
+          content: Text(
+            'Girdiğiniz sürüm (v$minVer / Build $minBuild), şu an kullandığınız sürümden (v${AppConstants.appVersion} / Build ${AppConstants.appBuildNumber}) daha yüksek!\n\nBunu yayınlarsanız siz dahil bu sürümü henüz yüklememiş herkes güncelleme ekranında kilitlenir. Devam etmek istiyor musunuz?',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('İptal'),
+            ),
+            ElevatedButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              style: ElevatedButton.styleFrom(backgroundColor: AppColors.error),
+              child: const Text('Yine de Yayınla'),
+            ),
+          ],
+        ),
+      );
+      if (proceed != true || !mounted) return;
+    }
+
+    if (useCurrentVersion) {
+      _minVersionCtrl.text = minVer;
+      _minBuildCtrl.text = minBuild.toString();
     }
 
     setState(() => _savingUpdate = true);
@@ -245,7 +282,9 @@ class _AdminSettingsTabState extends ConsumerState<AdminSettingsTab> {
             ),
             const SizedBox(height: 10),
             ElevatedButton.icon(
-              onPressed: _savingUpdate ? null : _publishUpdateAndNotify,
+              onPressed: _savingUpdate
+                  ? null
+                  : () => _publishUpdateAndNotify(useCurrentVersion: true),
               icon: _savingUpdate
                   ? const SizedBox(
                       width: 16,
@@ -253,12 +292,25 @@ class _AdminSettingsTabState extends ConsumerState<AdminSettingsTab> {
                       child: CircularProgressIndicator(
                           strokeWidth: 2, color: Colors.black),
                     )
-                  : const Icon(Icons.campaign_outlined),
+                  : const Icon(Icons.verified_outlined),
               label: const Text(
-                  'Güncellemeyi Yayınla & Herkese Bildirim Gönder'),
+                  'Mevcut Sürümü (v${AppConstants.appVersion}) Zorunlu Yap & Bildirim Gönder'),
               style: ElevatedButton.styleFrom(
                 backgroundColor: AppColors.sargeGold,
                 foregroundColor: Colors.black,
+              ),
+            ),
+            const SizedBox(height: 8),
+            OutlinedButton.icon(
+              onPressed: _savingUpdate
+                  ? null
+                  : () => _publishUpdateAndNotify(useCurrentVersion: false),
+              icon: const Icon(Icons.campaign_outlined),
+              label: const Text(
+                  'Yukarıdaki Özel Sürümü Yayınla & Bildirim Gönder'),
+              style: OutlinedButton.styleFrom(
+                foregroundColor: AppColors.sargeGold,
+                side: const BorderSide(color: AppColors.sargeGold),
               ),
             ),
           ],
