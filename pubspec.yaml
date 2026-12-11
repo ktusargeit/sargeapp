@@ -1,7 +1,7 @@
 name: sarge_depo_app
 description: SARGE Club Warehouse (Depo) Management Application
 publish_to: 'none'
-version: 6.0.4+29
+version: 6.0.5+30
 
 environment:
   sdk: '>=3.0.0 <4.0.0'
@@ -56,4 +56,3 @@ flutter:
   assets:
     - assets/images/
     - assets/icons/
-    - .env

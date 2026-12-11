@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 
 import '../../features/notifications/providers/notification_providers.dart';
+import '../constants/app_constants.dart';
 import 'firestore_cache_service.dart';
 import 'onesignal_service.dart';
 
@@ -402,6 +403,7 @@ class LocalBackend {
         await runWeeklyReset(user.uid, skipRoleCheck: true);
         await cleanupGhostTeamAndUnitMembers();
         await syncUsersTeamNames();
+        await ensureAppVersionConfig();
       }
     } catch (e) {
       debugPrint('runScheduledJobs check failed: $e');
@@ -548,6 +550,37 @@ class LocalBackend {
       await FirestoreCacheService.markPeriodicTaskRan(taskKey);
     } catch (e) {
       debugPrint('syncUsersTeamNames skipped: $e');
+    }
+  }
+
+  /// Ensures `app_config/version` exists in Firestore so admins can bump
+  /// `minVersion` / `minBuildNumber` from Firebase Console whenever a new
+  /// Play Store release goes live to force all older installs to update.
+  static Future<void> ensureAppVersionConfig() async {
+    const taskKey = 'ensure_app_version_config_v1';
+    if (!await FirestoreCacheService.shouldRunPeriodicTask(
+      taskKey,
+      minInterval: const Duration(hours: 24),
+    )) {
+      return;
+    }
+    try {
+      final ref = _db.collection('app_config').doc('version');
+      final doc = await ref.get(const GetOptions(source: Source.server));
+      if (!doc.exists) {
+        await ref.set({
+          'minVersion': AppConstants.appVersion,
+          'minBuildNumber': AppConstants.appBuildNumber,
+          'forceUpdate': true,
+          'storeUrl': AppConstants.playStoreUrl,
+          'message':
+              'Yeni güvenlik ve performans güncellemeleri yayınlandı. Uygulamayı kullanmaya devam etmek için lütfen son sürüme güncelleyin.',
+          'updatedAt': FieldValue.serverTimestamp(),
+        });
+      }
+      await FirestoreCacheService.markPeriodicTaskRan(taskKey);
+    } catch (e) {
+      debugPrint('ensureAppVersionConfig skipped: $e');
     }
   }
 

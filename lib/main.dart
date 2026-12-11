@@ -10,6 +10,7 @@ import 'package:go_router/go_router.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:intl/intl.dart';
 
+import 'core/providers/app_update_provider.dart';
 import 'core/providers/theme_provider.dart';
 import 'core/routing/app_router.dart';
 import 'core/routing/notification_router.dart';
@@ -18,6 +19,7 @@ import 'core/services/local_backend_service.dart';
 import 'core/services/local_cache_service.dart';
 import 'core/services/onesignal_service.dart';
 import 'core/theme/app_theme.dart';
+import 'features/auth/screens/force_update_screen.dart';
 import 'firebase_options.dart';
 
 final FlutterLocalNotificationsPlugin localNotifications =
@@ -252,6 +254,13 @@ class SargeDepoApp extends ConsumerWidget {
       darkTheme: AppTheme.darkTheme,
       themeMode: themeMode,
       routerConfig: router,
+      builder: (context, child) {
+        final updateInfo = ref.watch(appUpdateInfoProvider).valueOrNull;
+        if (updateInfo != null && needsForceUpdate(updateInfo)) {
+          return ForceUpdateScreen(info: updateInfo);
+        }
+        return child ?? const SizedBox.shrink();
+      },
     );
   }
 }

@@ -2,7 +2,10 @@ class AppConstants {
   AppConstants._();
 
   static const String appName = 'SARGE';
-  static const String appVersion = '6.0.4';
+  static const String appVersion = '6.0.5';
+  static const int appBuildNumber = 30;
+  static const String playStoreUrl =
+      'https://play.google.com/store/apps/details?id=com.sargektu.sarge';
 
   // Inventory ID prefix
   static const String inventoryIdPrefix = 'SARGE-INV-';

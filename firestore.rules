@@ -227,6 +227,14 @@ service cloud.firestore {
       allow write: if isActiveUser();
     }
 
+    // ---------- APP CONFIG (FORCE UPDATE) ----------
+    // Readable before login so even unauthenticated / outdated clients receive
+    // the mandatory minimum version; writable only by active admins.
+    match /app_config/{docId} {
+      allow read: if true;
+      allow write: if isActiveUser() && currentUserRole() == 'admin';
+    }
+
     // ---------- PRESENCE & TOKENS ----------
     match /presence/{uid} {
       allow read: if isNotSuspended();

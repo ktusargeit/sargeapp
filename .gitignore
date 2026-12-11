@@ -28,6 +28,9 @@ Thumbs.db
 android/key.properties
 *.jks
 *.keystore
+*firebase-adminsdk*.json
+*serviceAccount*.json
+service-account*.json
 
 # Geçici betikler ve yedekler
 *.py
