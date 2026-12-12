@@ -87,8 +87,8 @@ class WorkshopReportAiPdfService {
     );
   }
 
-  /// Offline rule-based Turkish spelling, common typo, capitalization, and
-  /// punctuation corrector. Runs locally on-device with zero external AI calls.
+  /// Offline rule-based Turkish spelling, common typo, fuzzy correction,
+  /// capitalization, and punctuation corrector.
   static ({String text, bool aiApplied, String? error}) proofreadLocally(
       String rawNotes) {
     var text = rawNotes.trim();
@@ -100,10 +100,27 @@ class WorkshopReportAiPdfService {
       'atolye': 'atölye',
       'atolyede': 'atölyede',
       'atolyeye': 'atölyeye',
+      'atolyeden': 'atölyeden',
       'calisma': 'çalışma',
       'calismalar': 'çalışmalar',
+      'calismalari': 'çalışmaları',
       'calistim': 'çalıştım',
       'calistik': 'çalıştık',
+      'calisiyor': 'çalışıyor',
+      'calismiyor': 'çalışmıyor',
+      'surum': 'sürüm',
+      'surumu': 'sürümü',
+      'surume': 'sürüme',
+      'guncelleme': 'güncelleme',
+      'guncellendi': 'güncellendi',
+      'guncelledik': 'güncelledik',
+      'guncelledim': 'güncelledim',
+      'fotograf': 'fotoğraf',
+      'fotograflar': 'fotoğraflar',
+      'fotografi': 'fotoğrafı',
+      'goruntu': 'görüntü',
+      'goruntuler': 'görüntüler',
+      'goruldu': 'görüldü',
       'yapildi': 'yapıldı',
       'yapilmis': 'yapılmış',
       'yapicam': 'yapacağım',
@@ -115,47 +132,89 @@ class WorkshopReportAiPdfService {
       'edicek': 'edecek',
       'gelicek': 'gelecek',
       'gidicek': 'gidecek',
+      'cozuldu': 'çözüldü',
+      'cozduk': 'çözdük',
+      'cozdum': 'çözdüm',
+      'cozum': 'çözüm',
       'sase': 'şase',
       'sasesi': 'şasesi',
       'baglanti': 'bağlantı',
       'baglantisi': 'bağlantısı',
       'baglantilar': 'bağlantılar',
       'baglantilari': 'bağlantıları',
+      'baglandi': 'bağlandı',
       'olcum': 'ölçüm',
       'olcumler': 'ölçümler',
+      'olcumu': 'ölçümü',
       'olctum': 'ölçtüm',
+      'olctuk': 'ölçtük',
       'uretim': 'üretim',
       'uretimi': 'üretimi',
+      'urettik': 'ürettik',
+      'uretimde': 'üretimde',
       'tasarim': 'tasarım',
       'tasarimi': 'tasarımı',
+      'tasarlandi': 'tasarlandı',
       'duzenleme': 'düzenleme',
       'duzenlendi': 'düzenlendi',
+      'duzenledik': 'düzenledik',
       'duzeltildi': 'düzeltildi',
+      'duzelttik': 'düzelttik',
+      'duzelttim': 'düzelttim',
+      'duzeltme': 'düzeltme',
       'hazirlandi': 'hazırlandı',
       'hazirladim': 'hazırladım',
+      'hazirladik': 'hazırladık',
       'yazilim': 'yazılım',
       'yazilimi': 'yazılımı',
+      'muhendislik': 'mühendislik',
+      'muhendisligi': 'mühendisliği',
+      'elektronik': 'elektronik',
+      'mekanik': 'mekanik',
       'ciktim': 'çıktım',
+      'ciktik': 'çıktık',
       'cikis': 'çıkış',
       'giris': 'giriş',
       'kulube': 'kulübe',
       'kulupte': 'kulüpte',
       'kulupten': 'kulüpten',
+      'kulup': 'kulüp',
       'bugun': 'bugün',
       'yarin': 'yarın',
       'dun': 'dün',
       'fln': 'falan',
       'bisey': 'bir şey',
       'bişey': 'bir şey',
+      'hersey': 'her şey',
+      'oyuzden': 'o yüzden',
+      'birkac': 'birkaç',
+      'hicbir': 'hiçbir',
+      'yalniz': 'yalnız',
+      'yanlis': 'yanlış',
+      'dogru': 'doğru',
       'cok': 'çok',
       'guzel': 'güzel',
-      'cozuldu': 'çözüldü',
-      'cozum': 'çözüm',
-      'guncellendi': 'güncellendi',
+      'kotu': 'kötü',
+      'buyuk': 'büyük',
+      'kucuk': 'küçük',
+      'hizli': 'hızlı',
+      'yavas': 'yavaş',
+      'yuksek': 'yüksek',
+      'dusuk': 'düşük',
+      'agir': 'ağır',
+      'gec': 'geç',
+      'simdi': 'şimdi',
+      'once': 'önce',
+      'ayrica': 'ayrıca',
+      'cunku': 'çünkü',
+      'degil': 'değil',
+      'icin': 'için',
       'degistirildi': 'değiştirildi',
       'degistirdim': 'değiştirdim',
+      'degistirdik': 'değiştirdik',
       'parca': 'parça',
       'parcalar': 'parçalar',
+      'parcasi': 'parçası',
       'guc': 'güç',
       'sarj': 'şarj',
       'ucus': 'uçuş',
@@ -163,54 +222,94 @@ class WorkshopReportAiPdfService {
       'iha': 'İHA',
       'sarge': 'SARGE',
       'ktu': 'KTÜ',
-      'icin': 'için',
-      'once': 'önce',
-      'ayrica': 'ayrıca',
-      'cunku': 'çünkü',
-      'degil': 'değil',
       'aldim': 'aldım',
+      'aldik': 'aldık',
+      'alindi': 'alındı',
       'verdim': 'verdim',
+      'verdik': 'verdik',
+      'verildi': 'verildi',
       'baktim': 'baktım',
+      'baktik': 'baktık',
+      'bakildi': 'bakıldı',
       'gittim': 'gittim',
+      'gittik': 'gittik',
       'kestim': 'kestim',
+      'kestik': 'kestik',
+      'kesildi': 'kesildi',
       'cizdim': 'çizdim',
+      'cizdik': 'çizdik',
+      'cizildi': 'çizildi',
       'yazdim': 'yazdım',
+      'yazdik': 'yazdık',
+      'yazildi': 'yazıldı',
       'taktim': 'taktım',
+      'taktik': 'taktık',
+      'takildi': 'takıldı',
       'soktum': 'söktüm',
+      'soktuk': 'söktük',
+      'sokuldu': 'söküldü',
       'ayarladim': 'ayarladım',
+      'ayarladik': 'ayarladık',
+      'ayarlandi': 'ayarlandı',
       'tamamladim': 'tamamladım',
+      'tamamladik': 'tamamladık',
+      'tamamlandi': 'tamamlandı',
       'basladim': 'başladım',
+      'basladik': 'başladık',
+      'baslandi': 'başlandı',
       'bitirdim': 'bitirdim',
-      'odev': 'ödev',
-      'arastirma': 'araştırma',
+      'bitirdik': 'bitirdik',
+      'bitirildi': 'bitirildi',
+      'kullandik': 'kullandık',
+      'kullandim': 'kullandım',
+      'kullanildi': 'kullanıldı',
+      'ekledik': 'ekledik',
+      'ekledim': 'ekledim',
+      'eklendi': 'eklendi',
+      'cikardik': 'çıkardık',
+      'cikarildi': 'çıkarıldı',
+      'denedik': 'denedik',
+      'denedim': 'denedim',
+      'denendi': 'denendi',
+      'olusturuldu': 'oluşturuldu',
+      'olusturduk': 'oluşturduk',
+      'basarili': 'başarılı',
+      'basarisiz': 'başarısız',
+      'onemli': 'önemli',
+      'ozellik': 'özellik',
+      'ozellikler': 'özellikler',
+      'gelistirildi': 'geliştirildi',
+      'gelistirdik': 'geliştirdik',
       'gelistirme': 'geliştirme',
-      'malzeme': 'malzeme',
-      'malzemeler': 'malzemeler',
+      'arastirma': 'araştırma',
+      'yuklendi': 'yüklendi',
+      'yukledik': 'yükledik',
+      'indirildi': 'indirildi',
+      'gonderildi': 'gönderildi',
+      'gonderdik': 'gönderdik',
+      'acildi': 'açıldı',
+      'kapandi': 'kapandı',
+      'secildi': 'seçildi',
+      'isaretlendi': 'işaretlendi',
       'kontrolu': 'kontrolü',
       'montaji': 'montajı',
+      'lehimlendi': 'lehimlendi',
       'lehimleme': 'lehimleme',
       'denemesi': 'denemesi',
-      'testleri': 'testleri',
-      'rapor': 'rapor',
-      'raporu': 'raporu',
       'toplanti': 'toplantı',
       'toplantisi': 'toplantısı',
-      'etkinlik': 'etkinlik',
       'gorev': 'görev',
       'gorevler': 'görevler',
-      'teslim': 'teslim',
-      'halledildi': 'halledildi',
-      'tamamlandi': 'tamamlandı',
-      'baslandi': 'başlandı',
-      'bitirildi': 'bitirildi',
-      'kuruldu': 'kuruldu',
-      'takildi': 'takıldı',
-      'sokuldu': 'söküldü',
-      'ayarlandi': 'ayarlandı',
-      'kesildi': 'kesildi',
-      'cizildi': 'çizildi',
-      'yazildi': 'yazıldı',
+      'takim': 'takım',
+      'takimi': 'takımı',
+      'takimlar': 'takımlar',
+      'gun': 'gün',
+      'aksam': 'akşam',
+      'oglen': 'öğlen',
+      'odev': 'ödev',
     };
+
+    final validWords = replacements.values.map(_trLower).toSet();
 
     final lines = text.split(RegExp(r'\r?\n'));
     final fixedLines = <String>[];
@@ -226,7 +325,15 @@ class WorkshopReportAiPdfService {
         (m) {
           final word = m.group(1)!;
           final lower = _trLower(word);
-          final fixed = replacements[lower];
+          var fixed = replacements[lower];
+
+          // Fuzzy fallback (edit distance 1) for misspelled words >= 5 chars
+          if (fixed == null &&
+              lower.length >= 5 &&
+              !validWords.contains(lower)) {
+            fixed = _findClosestWord(lower, validWords);
+          }
+
           if (fixed == null) return word;
           if (word == _trUpper(word) && word.length > 1) {
             return _trUpper(fixed);
@@ -256,6 +363,44 @@ class WorkshopReportAiPdfService {
     return (text: fixedLines.join('\n'), aiApplied: true, error: null);
   }
 
+  static String? _findClosestWord(String target, Set<String> dictionary) {
+    for (final candidate in dictionary) {
+      if ((candidate.length - target.length).abs() > 1) continue;
+      if (_isEditDistanceOne(target, candidate)) {
+        return candidate;
+      }
+    }
+    return null;
+  }
+
+  static bool _isEditDistanceOne(String a, String b) {
+    final la = a.length;
+    final lb = b.length;
+    if ((la - lb).abs() > 1) return false;
+    var i = 0;
+    var j = 0;
+    var diffs = 0;
+    while (i < la && j < lb) {
+      if (a[i] != b[j]) {
+        diffs++;
+        if (diffs > 1) return false;
+        if (la > lb) {
+          i++;
+        } else if (lb > la) {
+          j++;
+        } else {
+          i++;
+          j++;
+        }
+      } else {
+        i++;
+        j++;
+      }
+    }
+    if (i < la || j < lb) diffs++;
+    return diffs == 1;
+  }
+
   static String _trLower(String s) =>
       s.replaceAll('İ', 'i').replaceAll('I', 'ı').toLowerCase();
 
@@ -282,7 +427,6 @@ class WorkshopReportAiPdfService {
     }
     return buf.toString();
   }
-
   /// Normalizes a string into a safe ASCII filename segment.
   static String _slugify(String input) {
     const trMap = {
@@ -673,3 +817,4 @@ class WorkshopReportAiPdfService {
     return null;
   }
 }
+
