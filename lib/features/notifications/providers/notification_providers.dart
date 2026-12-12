@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/providers/auth_providers.dart';
 import '../../../core/services/onesignal_service.dart';
@@ -40,8 +41,11 @@ final unreadNotificationCountProvider = StreamProvider<int>((ref) {
       .collection('notifications')
       .where('recipientId', isEqualTo: uid)
       .snapshots()
-      .map(
-          (snap) => snap.docs.where((d) => d.data()['isRead'] == false).length);
+      .map((snap) => snap.docs.where((d) {
+            final data = d.data();
+            if (kIsWeb && data['type'] == 'app_update') return false;
+            return data['isRead'] == false;
+          }).length);
 });
 
 /// All notifications for the current user, newest first.
@@ -58,7 +62,9 @@ final userNotificationsProvider =
       .where('recipientId', isEqualTo: uid)
       .snapshots()
       .map((snap) {
-    final list = snap.docs.map((d) {
+    final list = snap.docs
+        .where((d) => !(kIsWeb && d.data()['type'] == 'app_update'))
+        .map((d) {
       final data = d.data();
       data['id'] = d.id;
       return data;
