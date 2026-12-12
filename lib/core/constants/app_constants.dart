@@ -3,7 +3,7 @@ class AppConstants {
 
   static const String appName = 'SARGE';
   static const String appVersion = '6.0.9';
-  static const int appBuildNumber = 34;
+  static const int appBuildNumber = 35;
   static const String playStoreUrl =
       'https://play.google.com/store/apps/details?id=com.sargektu.sarge';
 
