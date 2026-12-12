@@ -35,88 +35,84 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
     final crossAxisCount =
         width >= 1200 ? 6 : (width >= AppConstants.breakpointTablet ? 5 : 3);
 
-    return Scaffold(
-      backgroundColor: AppColors.depoBg,
-      appBar: AppBar(
-        title: const Text('Malzemeler'),
-        backgroundColor: AppColors.depoBg,
-        bottom: PreferredSize(
-          preferredSize: const Size.fromHeight(kToolbarHeight + 48),
-          child: Column(
-            children: [
-              // Search bar
-              Padding(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-                child: TextField(
-                  controller: _searchCtrl,
-                  style: TextStyle(color: AppColors.textPrimary, fontSize: 14),
-                  decoration: InputDecoration(
-                    hintText: 'Ürün ara...',
-                    hintStyle:
-                        TextStyle(color: AppColors.textSecondary, fontSize: 13),
-                    prefixIcon: Icon(Icons.search,
-                        size: 20, color: AppColors.textSecondary),
-                    suffixIcon: _searchQuery.isNotEmpty
-                        ? IconButton(
-                            icon: const Icon(Icons.clear, size: 18),
-                            onPressed: () {
-                              _searchCtrl.clear();
-                              setState(() => _searchQuery = '');
-                            },
-                          )
-                        : null,
-                    filled: true,
-                    fillColor: AppColors.surface.withValues(alpha: 0.6),
-                    contentPadding: const EdgeInsets.symmetric(vertical: 6),
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(10),
-                      borderSide: BorderSide.none,
-                    ),
+    final headerSliver = SliverToBoxAdapter(
+      child: Padding(
+        padding: const EdgeInsets.only(top: 8, bottom: 4),
+        child: Column(
+          children: [
+            // Search bar
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+              child: TextField(
+                controller: _searchCtrl,
+                style: TextStyle(color: AppColors.textPrimary, fontSize: 14),
+                decoration: InputDecoration(
+                  hintText: 'Ürün ara...',
+                  hintStyle:
+                      TextStyle(color: AppColors.textSecondary, fontSize: 13),
+                  prefixIcon: Icon(Icons.search,
+                      size: 20, color: AppColors.textSecondary),
+                  suffixIcon: _searchQuery.isNotEmpty
+                      ? IconButton(
+                          icon: const Icon(Icons.clear, size: 18),
+                          onPressed: () {
+                            _searchCtrl.clear();
+                            setState(() => _searchQuery = '');
+                          },
+                        )
+                      : null,
+                  filled: true,
+                  fillColor: AppColors.surface.withValues(alpha: 0.6),
+                  contentPadding: const EdgeInsets.symmetric(vertical: 6),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(10),
+                    borderSide: BorderSide.none,
                   ),
-                  onChanged: (v) =>
-                      setState(() => _searchQuery = v.trim().toLowerCase()),
                 ),
+                onChanged: (v) =>
+                    setState(() => _searchQuery = v.trim().toLowerCase()),
               ),
-              // Location category filter buttons (Tümü / categories)
-              _buildLocationCategoryFilter(categoriesAsync.valueOrNull ?? []),
-              // Filter chips
-              // Category filter (4 fixed categories)
-              SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-                child: Row(
-                  children: [
-                    _FilterChipGroup(
-                      label: 'Kategori',
-                      allLabel: 'Tüm Kategoriler',
-                      selected: _filterCategory,
-                      stream: kInventoryCategories,
-                      labelFn: (c) => c as String,
-                      idFn: (c) => c as String,
-                      onChanged: (v) => setState(() => _filterCategory = v),
-                    ),
-                    const SizedBox(width: 8),
-                    if (_filterCategory != null)
-                      TextButton(
-                        style: TextButton.styleFrom(
-                          padding: const EdgeInsets.symmetric(horizontal: 8),
-                          minimumSize: Size.zero,
-                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                        ),
-                        onPressed: () => setState(() => _filterCategory = null),
-                        child: const Text('Temizle',
-                            style: TextStyle(
-                                fontSize: 12, color: AppColors.error)),
+            ),
+            // Location category filter buttons (Tümü / categories)
+            _buildLocationCategoryFilter(categoriesAsync.valueOrNull ?? []),
+            // Category filter (4 fixed categories)
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+              child: Row(
+                children: [
+                  _FilterChipGroup(
+                    label: 'Kategori',
+                    allLabel: 'Tüm Kategoriler',
+                    selected: _filterCategory,
+                    stream: kInventoryCategories,
+                    labelFn: (c) => c as String,
+                    idFn: (c) => c as String,
+                    onChanged: (v) => setState(() => _filterCategory = v),
+                  ),
+                  const SizedBox(width: 8),
+                  if (_filterCategory != null)
+                    TextButton(
+                      style: TextButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                        minimumSize: Size.zero,
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                       ),
-                  ],
-                ),
+                      onPressed: () => setState(() => _filterCategory = null),
+                      child: const Text('Temizle',
+                          style:
+                              TextStyle(fontSize: 12, color: AppColors.error)),
+                    ),
+                ],
               ),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
+    );
+
+    return Scaffold(
+      backgroundColor: AppColors.depoBg,
       body: itemsAsync.when(
         data: (items) {
           WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -164,29 +160,40 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
                 .toList();
           }
 
-          if (filtered.isEmpty) {
-            return Center(
-                child: Text('Henüz ürün yok.',
-                    style: TextStyle(color: AppColors.textSecondary)));
-          }
-          return Padding(
-            padding: const EdgeInsets.all(8),
-            child: GridView.builder(
-              gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                crossAxisCount: crossAxisCount,
-                mainAxisSpacing: 8,
-                crossAxisSpacing: 8,
-                childAspectRatio: 0.9,
-              ),
-              itemCount: filtered.length,
-              itemBuilder: (_, i) {
-                final item = filtered[i];
-                return _ItemCard(
-                  key: ValueKey(item.id),
-                  item: item,
-                );
-              },
-            ),
+          return CustomScrollView(
+            slivers: [
+              headerSliver,
+              if (filtered.isEmpty)
+                SliverFillRemaining(
+                  hasScrollBody: false,
+                  child: Center(
+                    child: Text('Henüz ürün yok.',
+                        style: TextStyle(color: AppColors.textSecondary)),
+                  ),
+                )
+              else
+                SliverPadding(
+                  padding: const EdgeInsets.all(8),
+                  sliver: SliverGrid(
+                    gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                      crossAxisCount: crossAxisCount,
+                      mainAxisSpacing: 8,
+                      crossAxisSpacing: 8,
+                      childAspectRatio: 0.9,
+                    ),
+                    delegate: SliverChildBuilderDelegate(
+                      (_, i) {
+                        final item = filtered[i];
+                        return _ItemCard(
+                          key: ValueKey(item.id),
+                          item: item,
+                        );
+                      },
+                      childCount: filtered.length,
+                    ),
+                  ),
+                ),
+            ],
           );
         },
         loading: () => const Center(
