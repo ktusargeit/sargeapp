@@ -1,4 +1,4 @@
-import 'dart:convert';
+﻿import 'dart:convert';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/foundation.dart';
@@ -87,263 +87,200 @@ class WorkshopReportAiPdfService {
     );
   }
 
-  /// Fixes Turkish spelling, punctuation, and grammar using Gemini AI.
-  /// Supports both `AQ.` and `AIza` keys via `x-goog-api-key` header.
-  static Future<({String text, bool aiApplied, String? error})> proofreadWithAi({
-    required String rawNotes,
-    required String userName,
-    required String teamName,
-    required String workshop,
-    required String geminiApiKey,
-  }) async {
-    final trimmed = rawNotes.trim();
-    if (trimmed.isEmpty) {
-      return (text: trimmed, aiApplied: false, error: null);
+  /// Offline rule-based Turkish spelling, common typo, capitalization, and
+  /// punctuation corrector. Runs locally on-device with zero external AI calls.
+  static ({String text, bool aiApplied, String? error}) proofreadLocally(
+      String rawNotes) {
+    var text = rawNotes.trim();
+    if (text.isEmpty) {
+      return (text: '', aiApplied: false, error: null);
     }
-    if (geminiApiKey.isEmpty) {
-      return (
-        text: trimmed,
-        aiApplied: false,
-        error: 'Gemini API anahtarı tanımlı değil.'
+
+    const replacements = <String, String>{
+      'atolye': 'atölye',
+      'atolyede': 'atölyede',
+      'atolyeye': 'atölyeye',
+      'calisma': 'çalışma',
+      'calismalar': 'çalışmalar',
+      'calistim': 'çalıştım',
+      'calistik': 'çalıştık',
+      'yapildi': 'yapıldı',
+      'yapilmis': 'yapılmış',
+      'yapicam': 'yapacağım',
+      'yapcak': 'yapacak',
+      'yaptim': 'yaptım',
+      'yaptik': 'yaptık',
+      'olcak': 'olacak',
+      'olucak': 'olacak',
+      'edicek': 'edecek',
+      'gelicek': 'gelecek',
+      'gidicek': 'gidecek',
+      'sase': 'şase',
+      'sasesi': 'şasesi',
+      'baglanti': 'bağlantı',
+      'baglantisi': 'bağlantısı',
+      'baglantilar': 'bağlantılar',
+      'baglantilari': 'bağlantıları',
+      'olcum': 'ölçüm',
+      'olcumler': 'ölçümler',
+      'olctum': 'ölçtüm',
+      'uretim': 'üretim',
+      'uretimi': 'üretimi',
+      'tasarim': 'tasarım',
+      'tasarimi': 'tasarımı',
+      'duzenleme': 'düzenleme',
+      'duzenlendi': 'düzenlendi',
+      'duzeltildi': 'düzeltildi',
+      'hazirlandi': 'hazırlandı',
+      'hazirladim': 'hazırladım',
+      'yazilim': 'yazılım',
+      'yazilimi': 'yazılımı',
+      'ciktim': 'çıktım',
+      'cikis': 'çıkış',
+      'giris': 'giriş',
+      'kulube': 'kulübe',
+      'kulupte': 'kulüpte',
+      'kulupten': 'kulüpten',
+      'bugun': 'bugün',
+      'yarin': 'yarın',
+      'dun': 'dün',
+      'fln': 'falan',
+      'bisey': 'bir şey',
+      'bişey': 'bir şey',
+      'cok': 'çok',
+      'guzel': 'güzel',
+      'cozuldu': 'çözüldü',
+      'cozum': 'çözüm',
+      'guncellendi': 'güncellendi',
+      'degistirildi': 'değiştirildi',
+      'degistirdim': 'değiştirdim',
+      'parca': 'parça',
+      'parcalar': 'parçalar',
+      'guc': 'güç',
+      'sarj': 'şarj',
+      'ucus': 'uçuş',
+      'ucak': 'uçak',
+      'iha': 'İHA',
+      'sarge': 'SARGE',
+      'ktu': 'KTÜ',
+      'icin': 'için',
+      'once': 'önce',
+      'ayrica': 'ayrıca',
+      'cunku': 'çünkü',
+      'degil': 'değil',
+      'aldim': 'aldım',
+      'verdim': 'verdim',
+      'baktim': 'baktım',
+      'gittim': 'gittim',
+      'kestim': 'kestim',
+      'cizdim': 'çizdim',
+      'yazdim': 'yazdım',
+      'taktim': 'taktım',
+      'soktum': 'söktüm',
+      'ayarladim': 'ayarladım',
+      'tamamladim': 'tamamladım',
+      'basladim': 'başladım',
+      'bitirdim': 'bitirdim',
+      'odev': 'ödev',
+      'arastirma': 'araştırma',
+      'gelistirme': 'geliştirme',
+      'malzeme': 'malzeme',
+      'malzemeler': 'malzemeler',
+      'kontrolu': 'kontrolü',
+      'montaji': 'montajı',
+      'lehimleme': 'lehimleme',
+      'denemesi': 'denemesi',
+      'testleri': 'testleri',
+      'rapor': 'rapor',
+      'raporu': 'raporu',
+      'toplanti': 'toplantı',
+      'toplantisi': 'toplantısı',
+      'etkinlik': 'etkinlik',
+      'gorev': 'görev',
+      'gorevler': 'görevler',
+      'teslim': 'teslim',
+      'halledildi': 'halledildi',
+      'tamamlandi': 'tamamlandı',
+      'baslandi': 'başlandı',
+      'bitirildi': 'bitirildi',
+      'kuruldu': 'kuruldu',
+      'takildi': 'takıldı',
+      'sokuldu': 'söküldü',
+      'ayarlandi': 'ayarlandı',
+      'kesildi': 'kesildi',
+      'cizildi': 'çizildi',
+      'yazildi': 'yazıldı',
+    };
+
+    final lines = text.split(RegExp(r'\r?\n'));
+    final fixedLines = <String>[];
+
+    for (var line in lines) {
+      var l = line.trim();
+      if (l.isEmpty) continue;
+
+      l = l.replaceAll(RegExp(r'\s+'), ' ');
+
+      l = l.replaceAllMapped(
+        RegExp(r'([A-Za-zçÇğĞıİöÖşŞüÜ]+)'),
+        (m) {
+          final word = m.group(1)!;
+          final lower = _trLower(word);
+          final fixed = replacements[lower];
+          if (fixed == null) return word;
+          if (word == _trUpper(word) && word.length > 1) {
+            return _trUpper(fixed);
+          }
+          if (word[0] == _trUpper(word[0]) &&
+              word[0] != _trLower(word[0])) {
+            return _trUpper(fixed[0]) + fixed.substring(1);
+          }
+          return fixed;
+        },
       );
-    }
 
-    final prompt = '''
-Sen SARGE (Savunma ve Araştırma Geliştirme Kulübü) atölye rapor asistanısın.
-Aşağıdaki üyenin gün sonunda yazdığı atölye çalışma notunu incele:
-- Türkçe yazım, imla, noktalama ve anlatım hatalarını düzelt.
-- Teknik terimleri (ör. PCB, CAD, SolidWorks, lehim, şase, İHA, roket, STM32 vb.) ve yapılan işin anlamını kesinlikle bozma, yeni bilgi uydurma.
-- Kısa, net, kurumsal ve okunaklı bir rapor metni oluştur.
-- Sadece düzeltilmiş rapor metnini döndür; başlık veya ekstra açıklama ekleme.
-
-Üye: $userName
-Takım: $teamName
-Atölye: $workshop
-Ham Not:
-$trimmed
-''';
-
-    const preferredModels = [
-      'gemini-flash-latest',
-      'gemini-2.5-flash',
-      'gemini-2.5-flash-lite',
-      'gemini-2.0-flash',
-    ];
-    String? lastError;
-
-    Future<({String text, bool aiApplied, String? error})?> tryModel(
-        String modelPath) async {
-      final cleanPath =
-          modelPath.startsWith('models/') ? modelPath : 'models/$modelPath';
-      final uri = Uri.parse(
-        'https://generativelanguage.googleapis.com/v1beta/$cleanPath:generateContent',
+      l = l.replaceAll(RegExp(r'\s+([,\.!?:;])'), r'$1');
+      l = l.replaceAllMapped(
+        RegExp(r'([,\.!?:;])([A-Za-zçÇğĞıİöÖşŞüÜ0-9])'),
+        (m) => '${m.group(1)} ${m.group(2)}',
       );
-      final res = await http
-          .post(
-            uri,
-            headers: {
-              'Content-Type': 'application/json',
-              'x-goog-api-key': geminiApiKey,
-            },
-            body: jsonEncode({
-              'contents': [
-                {
-                  'role': 'user',
-                  'parts': [
-                    {'text': prompt}
-                  ]
-                }
-              ],
-              'generationConfig': {
-                'temperature': 0.2,
-                'maxOutputTokens': 1024,
-              }
-            }),
-          )
-          .timeout(const Duration(seconds: 20));
 
-      if (res.statusCode == 200) {
-        final decoded = jsonDecode(res.body) as Map<String, dynamic>;
-        final candidates = decoded['candidates'] as List<dynamic>?;
-        if (candidates != null && candidates.isNotEmpty) {
-          final content =
-              (candidates.first as Map<String, dynamic>)['content']
-                  as Map<String, dynamic>?;
-          final parts = content?['parts'] as List<dynamic>?;
-          if (parts != null && parts.isNotEmpty) {
-            final aiText =
-                ((parts.first as Map<String, dynamic>)['text'] as String?)
-                    ?.trim();
-            if (aiText != null && aiText.isNotEmpty) {
-              return (text: aiText, aiApplied: true, error: null);
-            }
-          }
-        }
-        lastError = '$cleanPath boş yanıt döndürdü.';
-        return null;
-      }
+      l = _capitalizeTurkishSentences(l);
 
-      lastError = '$cleanPath HTTP ${res.statusCode}';
-      debugPrint('Gemini AI ($cleanPath) HTTP ${res.statusCode}: ${res.body}');
-      if (res.statusCode == 401 || res.statusCode == 403) {
-        // Vertex AI Express Mode fallback (supports `AQ.` keys issued via Vertex AI)
-    for (final model in const ['gemini-2.5-flash', 'gemini-2.0-flash']) {
-      try {
-        final uri = Uri.parse(
-          'https://aiplatform.googleapis.com/v1/publishers/google/models/$model:generateContent?key=$geminiApiKey',
-        );
-        final res = await http
-            .post(
-              uri,
-              headers: {'Content-Type': 'application/json'},
-              body: jsonEncode({
-                'contents': [
-                  {
-                    'role': 'user',
-                    'parts': [
-                      {'text': prompt}
-                    ]
-                  }
-                ],
-                'generationConfig': {
-                  'temperature': 0.2,
-                  'maxOutputTokens': 1024,
-                }
-              }),
-            )
-            .timeout(const Duration(seconds: 20));
-        if (res.statusCode == 200) {
-          final decoded = jsonDecode(res.body) as Map<String, dynamic>;
-          final candidates = decoded['candidates'] as List<dynamic>?;
-          if (candidates != null && candidates.isNotEmpty) {
-            final content =
-                (candidates.first as Map<String, dynamic>)['content']
-                    as Map<String, dynamic>?;
-            final parts = content?['parts'] as List<dynamic>?;
-            if (parts != null && parts.isNotEmpty) {
-              final aiText =
-                  ((parts.first as Map<String, dynamic>)['text'] as String?)
-                      ?.trim();
-              if (aiText != null && aiText.isNotEmpty) {
-                return (text: aiText, aiApplied: true, error: null);
-              }
-            }
-          }
-        } else {
-          lastError = 'Vertex $model HTTP ${res.statusCode}';
-          debugPrint('Vertex Express ($model) HTTP ${res.statusCode}: ${res.body}');
-        }
-      } catch (e) {
-        lastError = e.toString();
-        debugPrint('Vertex Express ($model) error: $e');
+      if (!RegExp(r'[\.!?…]$').hasMatch(l)) {
+        l = '$l.';
       }
+      fixedLines.add(l);
     }
 
-    return (text: trimmed, aiApplied: false, error: lastError);
-      }
-      return null;
-    }
+    return (text: fixedLines.join('\n'), aiApplied: true, error: null);
+  }
 
-    for (final model in preferredModels) {
-      try {
-        final result = await tryModel(model);
-        if (result != null) return result;
-      } catch (e) {
-        lastError = e.toString();
-        debugPrint('Gemini AI ($model) proofread error: $e');
-      }
-    }
+  static String _trLower(String s) =>
+      s.replaceAll('İ', 'i').replaceAll('I', 'ı').toLowerCase();
 
-    // Dynamic fallback: query available models for this API key and pick the
-    // first active Flash/Gemini model supporting generateContent.
-    try {
-      final listRes = await http.get(
-        Uri.parse('https://generativelanguage.googleapis.com/v1beta/models'),
-        headers: {'x-goog-api-key': geminiApiKey},
-      ).timeout(const Duration(seconds: 15));
+  static String _trUpper(String s) =>
+      s.replaceAll('i', 'İ').replaceAll('ı', 'I').toUpperCase();
 
-      if (listRes.statusCode == 200) {
-        final decoded = jsonDecode(listRes.body) as Map<String, dynamic>;
-        final modelsList = decoded['models'] as List<dynamic>? ?? [];
-        final candidates = <String>[];
-        for (final m in modelsList) {
-          if (m is! Map<String, dynamic>) continue;
-          final name = m['name'] as String? ?? '';
-          final methods = m['supportedGenerationMethods'] as List<dynamic>? ?? [];
-          if (name.contains('gemini') && methods.contains('generateContent')) {
-            if (name.contains('flash')) {
-              candidates.insert(0, name);
-            } else {
-              candidates.add(name);
-            }
-          }
-        }
-        for (final dynamicModel in candidates.take(4)) {
-          final result = await tryModel(dynamicModel);
-          if (result != null) return result;
-        }
+  static String _capitalizeTurkishSentences(String input) {
+    if (input.isEmpty) return input;
+    final buf = StringBuffer();
+    var capitalizeNext = true;
+    for (var i = 0; i < input.length; i++) {
+      final ch = input[i];
+      if (capitalizeNext && RegExp(r'[A-Za-zçÇğĞıİöÖşŞüÜ]').hasMatch(ch)) {
+        buf.write(_trUpper(ch));
+        capitalizeNext = false;
       } else {
-        lastError = 'Modeller listelenemedi: HTTP ${listRes.statusCode}';
-      }
-    } catch (e) {
-      lastError = e.toString();
-      debugPrint('Gemini models list error: $e');
-    }
-
-    // Vertex AI Express Mode fallback (supports `AQ.` keys issued via Vertex AI)
-    for (final model in const ['gemini-2.5-flash', 'gemini-2.0-flash']) {
-      try {
-        final uri = Uri.parse(
-          'https://aiplatform.googleapis.com/v1/publishers/google/models/$model:generateContent?key=$geminiApiKey',
-        );
-        final res = await http
-            .post(
-              uri,
-              headers: {'Content-Type': 'application/json'},
-              body: jsonEncode({
-                'contents': [
-                  {
-                    'role': 'user',
-                    'parts': [
-                      {'text': prompt}
-                    ]
-                  }
-                ],
-                'generationConfig': {
-                  'temperature': 0.2,
-                  'maxOutputTokens': 1024,
-                }
-              }),
-            )
-            .timeout(const Duration(seconds: 20));
-        if (res.statusCode == 200) {
-          final decoded = jsonDecode(res.body) as Map<String, dynamic>;
-          final candidates = decoded['candidates'] as List<dynamic>?;
-          if (candidates != null && candidates.isNotEmpty) {
-            final content =
-                (candidates.first as Map<String, dynamic>)['content']
-                    as Map<String, dynamic>?;
-            final parts = content?['parts'] as List<dynamic>?;
-            if (parts != null && parts.isNotEmpty) {
-              final aiText =
-                  ((parts.first as Map<String, dynamic>)['text'] as String?)
-                      ?.trim();
-              if (aiText != null && aiText.isNotEmpty) {
-                return (text: aiText, aiApplied: true, error: null);
-              }
-            }
-          }
-        } else {
-          lastError = 'Vertex $model HTTP ${res.statusCode}';
-          debugPrint('Vertex Express ($model) HTTP ${res.statusCode}: ${res.body}');
+        buf.write(ch);
+        if (ch == '.' || ch == '!' || ch == '?') {
+          capitalizeNext = true;
+        } else if (ch != ' ' && ch != '\t') {
+          capitalizeNext = false;
         }
-      } catch (e) {
-        lastError = e.toString();
-        debugPrint('Vertex Express ($model) error: $e');
       }
     }
-
-    return (text: trimmed, aiApplied: false, error: lastError);
+    return buf.toString();
   }
 
   /// Normalizes a string into a safe ASCII filename segment.

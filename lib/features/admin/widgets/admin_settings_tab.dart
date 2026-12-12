@@ -317,24 +317,14 @@ class _AdminSettingsTabState extends ConsumerState<AdminSettingsTab> {
         ),
         const SizedBox(height: 16),
         _sectionCard(
-          title: 'AI Bot & Google Drive Rapor Ayarları',
+          title: 'Google Drive Rapor Ayarları',
           icon: Icons.cloud_upload_outlined,
           children: [
             Text(
-              'Atölye raporlarında yazım hatalarını düzelten Gemini AI anahtarını ve PDF\'leri Drive klasörüne yükleyen Apps Script Web App URL\'sini buradan tanımlayabilirsiniz.',
+              'PDF atölye raporlarını Drive klasörüne yükleyen Apps Script Web App URL\'sini buradan tanımlayabilirsiniz.',
               style: TextStyle(color: AppColors.textSecondary, fontSize: 12),
             ),
             const SizedBox(height: 12),
-            TextField(
-              controller: _geminiKeyCtrl,
-              obscureText: true,
-              style: TextStyle(color: AppColors.textPrimary),
-              decoration: const InputDecoration(
-                labelText: 'Gemini API Key',
-                hintText: 'AIza...',
-              ),
-            ),
-            const SizedBox(height: 10),
             TextField(
               controller: _driveWebhookCtrl,
               style: TextStyle(color: AppColors.textPrimary),

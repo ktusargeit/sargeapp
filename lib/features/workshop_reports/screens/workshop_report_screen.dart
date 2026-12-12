@@ -78,7 +78,6 @@ class _WorkshopReportScreenState extends ConsumerState<WorkshopReportScreen> {
   final Map<String, _TeamDraft> _drafts = {};
   bool _teamsInitialized = false;
 
-  bool _aiRunning = false;
   bool _aiPreviewApplied = false;
   bool _submitting = false;
   bool _syncingDrive = false;
@@ -200,9 +199,6 @@ class _WorkshopReportScreenState extends ConsumerState<WorkshopReportScreen> {
   }
 
   Future<void> _runAiPreview(List<ClubTeam> activeTeams) async {
-    final user = ref.read(currentAppUserProvider).valueOrNull;
-    if (user == null) return;
-
     final filledTeams = _selectedTeamIds.where((id) {
       final ctrl = _drafts[id]?.notesCtrl;
       return ctrl != null && ctrl.text.trim().isNotEmpty;
@@ -217,71 +213,21 @@ class _WorkshopReportScreenState extends ConsumerState<WorkshopReportScreen> {
       return;
     }
 
-    setState(() {
-      _aiRunning = true;
-      _statusStep = 'AI metinleri düzenliyor...';
-    });
-
-    try {
-      final firestore = ref.read(firestoreProvider);
-      final config = await WorkshopReportAiPdfService.loadConfig(firestore);
-      if (config.geminiApiKey.isEmpty) {
-        if (!mounted) return;
-        TopSnackBar.show(
-          context: context,
-          message:
-              'Gemini API anahtarı tanımlı değil. Admin Paneli > Sürüm & Entegrasyon kısmından ekleyebilirsiniz.',
-          isError: true,
-        );
-        return;
-      }
-
-      var anyApplied = false;
-      String? lastError;
-
-      for (final teamId in filledTeams) {
-        final team = activeTeams.where((t) => t.id == teamId).firstOrNull;
-        final teamName = team?.name ?? 'Genel';
-        final draft = _draftFor(teamId);
-        final res = await WorkshopReportAiPdfService.proofreadWithAi(
-          rawNotes: draft.notesCtrl.text,
-          userName: user.displayName,
-          teamName: teamName,
-          workshop: _selectedWorkshop,
-          geminiApiKey: config.geminiApiKey,
-        );
-        if (res.aiApplied) {
-          draft.notesCtrl.text = res.text;
-          anyApplied = true;
-        } else {
-          lastError = res.error;
-        }
-      }
-
-      if (!mounted) return;
-      if (anyApplied) {
-        setState(() => _aiPreviewApplied = true);
-        TopSnackBar.show(
-          context: context,
-          message:
-              'AI düzenlemesi uygulandı! Metni kontrol edip düzenledikten sonra Drive\'a kaydedebilirsin.',
-        );
-      } else {
-        TopSnackBar.show(
-          context: context,
-          message:
-              'AI düzeltme başarısız: ${lastError ?? 'Bilinmeyen hata'}',
-          isError: true,
-        );
-      }
-    } finally {
-      if (mounted) {
-        setState(() {
-          _aiRunning = false;
-          _statusStep = '';
-        });
+    for (final teamId in filledTeams) {
+      final draft = _draftFor(teamId);
+      final res =
+          WorkshopReportAiPdfService.proofreadLocally(draft.notesCtrl.text);
+      if (res.aiApplied) {
+        draft.notesCtrl.text = res.text;
       }
     }
+
+    setState(() => _aiPreviewApplied = true);
+    TopSnackBar.show(
+      context: context,
+      message:
+          'Yazım ve noktalama düzeltildi! Kontrol edip düzenledikten sonra Drive\'a kaydedebilirsin.',
+    );
   }
 
   Future<void> _saveToDriveAndFirestore(List<ClubTeam> activeTeams) async {
@@ -590,7 +536,7 @@ class _WorkshopReportScreenState extends ConsumerState<WorkshopReportScreen> {
 
     final selectedDateDisplay =
         DateFormat('dd.MM.yyyy EEEE', 'tr_TR').format(_selectedDate);
-    final busy = _aiRunning || _submitting;
+    final busy = _submitting;
 
     return ListView(
       padding: const EdgeInsets.all(AppConstants.spacingMd),
@@ -925,27 +871,20 @@ class _WorkshopReportScreenState extends ConsumerState<WorkshopReportScreen> {
                         color: AppColors.success.withValues(alpha: 0.4)),
                   ),
                   child: const Text(
-                    'AI düzenlemesi kutulara aktarıldı. Beğenmediğin yerleri düzenleyip ardından "Drive\'a PDF Kaydet" butonuna basabilirsin.',
+                    'Yazım ve noktalama düzeltmesi uygulandı. Beğenmediğin yerleri düzenleyip ardından "Drive\'a Kaydet" butonuna basabilirsin.',
                     style: TextStyle(color: AppColors.success, fontSize: 12),
                   ),
                 ),
 
-              // 2 Aşamalı Butonlar: 1) AI ile Düzelt (Önizleme) 2) Drive'a Kaydet
+              // 2 Aşamalı Butonlar: 1) Yazım & İmla Düzelt 2) Drive'a Kaydet
               Row(
                 children: [
                   Expanded(
                     child: OutlinedButton.icon(
                       onPressed:
                           busy ? null : () => _runAiPreview(activeTeams),
-                      icon: _aiRunning
-                          ? const SizedBox(
-                              width: 16,
-                              height: 16,
-                              child: CircularProgressIndicator(
-                                  strokeWidth: 2, color: AppColors.sargeGold),
-                            )
-                          : const Icon(Icons.auto_fix_high, size: 18),
-                      label: Text(_aiRunning ? 'Düzenleniyor...' : 'AI ile Düzelt'),
+                      icon: const Icon(Icons.spellcheck, size: 18),
+                      label: const Text('Yazım Düzelt'),
                       style: OutlinedButton.styleFrom(
                         foregroundColor: AppColors.sargeGold,
                         side: const BorderSide(color: AppColors.sargeGold),
